@@ -62,7 +62,8 @@ SPEC-KIT COMMANDS (core workflow)
                        NOTE: After an evolve, findings about SUPERSEDED/
                        RETIRED items or their completed tasks are expected
                        and not actionable.
-  /speckit-taskstoissues  Convert tasks into GitHub issues
+  /speckit-github-taskstoissues  Convert tasks into GitHub issues
+                       (spec-kit github extension: specify extension add github)
   /speckit-constitution   Create or update project constitution
 
 

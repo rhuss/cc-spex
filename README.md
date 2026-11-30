@@ -456,7 +456,7 @@ Codex invokes generated skills with `$` (for example, `$speckit-plan`).
 | `/speckit-clarify` | Clarify underspecified areas of a spec |
 | `/speckit-analyze` | Check consistency across spec artifacts |
 | `/speckit-checklist` | Generate a quality validation checklist |
-| `/speckit-taskstoissues` | Convert tasks to GitHub issues |
+| `/speckit-github-taskstoissues` | Convert tasks to GitHub issues (spec-kit `github` extension, no longer in core since spec-kit 1.3.0) |
 
 ### Spex Extension Commands
 
