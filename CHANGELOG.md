@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Synced with Superpowers 7.0.2 (@22f0b46): adapted the brainstorming tuning into `brainstorm`. It asks a question only when the answer would change what gets built and nothing already answers it, and otherwise states its call as a proposal you can correct. It asks why you want something first (openly, with nothing to pick from), and once it knows, it sketches nameable choices with their trade-offs and a recommendation instead of asking a bare "which one?". It goes looking in the codebase on its own and says what it found, sketches things you will look at in text, never reopens what you already decided, and, when nothing is open, ends its first message with a short design for you to approve. Inbox seeds, related brainstorms, issue creation and next steps are still your choices (see `docs/sync-reports/sync-2026-11-30.md`).
+
 ## [6.3.0] - 2026-11-23
 
 ### Added

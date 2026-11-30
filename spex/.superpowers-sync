@@ -1,8 +1,8 @@
 {
   "upstream_repo": "https://github.com/obra/superpowers",
-  "last_sync_commit": "2ce8aa15d05bd57213e6f746f953aafb7ded7a8b",
-  "last_sync_date": "2026-10-23",
-  "note": "Synced via /update-superpowers (Superpowers 7.0.1)",
+  "last_sync_commit": "22f0b463e7a5e579904dd6211a520321035526f7",
+  "last_sync_date": "2026-11-30",
+  "note": "Synced via /update-superpowers (Superpowers 7.0.2)",
   "modified_skills": {
     "writing-plans": {
       "upstream_file": "skills/writing-plans/SKILL.md",
@@ -88,7 +88,7 @@
     "brainstorm": {
       "upstream_file": "skills/brainstorming/SKILL.md",
       "local_file": "extensions/spex/commands/speckit.spex.brainstorm.md",
-      "modification_summary": "Diverged significantly from upstream. Spex brainstorm produces structured brainstorm documents (not specs), with idea inbox, revisit detection, sync archiving, and issue creation. Upstream v6.3.0 added three-path router (Spike/Bounded/Architectural) which doesn't map to spex's brainstorm->specify->plan pipeline. YAGNI principle already present. Three-path routing noted as potential future feature. [6.4.1] Absorbed Establish Shared Understanding: write back understanding (separate stated from assumed, invite correction) before exploring approaches. Skipped three-path HARD-GATE (does not fit brainstorm->specify pipeline). [7.0.0/7.0.1] Upstream rebuilt brainstorming from scratch around drawing out intent. Absorbed: look before you ask (never ask what the context answers), first-message pattern (echo back + one open question, or one open question with its reason), open questions first with menus only when stuck, Socratic questions grounded in project and prior answers, ground-to-cover territory (goals, non-goals, anti-goals, prior art, current state), how-it-gets-made ownership (user-owned choices become constraints, defaults said out loud and marked as proposals), offer recon, incremental 200-300 word playback, approaches laid out in a message of their own (drop weak ones, one-sensible-way case), approval covers what was shown, Red Flags table. Skipped sizing/short-vs-full design doc, builder check, spike, visual companion, opt-out offer.",
+      "modification_summary": "Diverged significantly from upstream. Spex brainstorm produces structured brainstorm documents (not specs), with idea inbox, revisit detection, sync archiving, and issue creation. Upstream v6.3.0 added three-path router (Spike/Bounded/Architectural) which doesn't map to spex's brainstorm->specify->plan pipeline. YAGNI principle already present. Three-path routing noted as potential future feature. [6.4.1] Absorbed Establish Shared Understanding: write back understanding (separate stated from assumed, invite correction) before exploring approaches. Skipped three-path HARD-GATE (does not fit brainstorm->specify pipeline). [7.0.0/7.0.1] Upstream rebuilt brainstorming from scratch around drawing out intent. Absorbed: look before you ask (never ask what the context answers), first-message pattern (echo back + one open question, or one open question with its reason), open questions first with menus only when stuck, Socratic questions grounded in project and prior answers, ground-to-cover territory (goals, non-goals, anti-goals, prior art, current state), how-it-gets-made ownership (user-owned choices become constraints, defaults said out loud and marked as proposals), offer recon, incremental 200-300 word playback, approaches laid out in a message of their own (drop weak ones, one-sensible-way case), approval covers what was shown, Red Flags table. Skipped sizing/short-vs-full design doc, builder check, spike, visual companion, opt-out offer. [7.0.2] Absorbed brainstorming tuning: ask only when the answer changes what gets built and nothing answers it (otherwise state the call as a proposal), ask why first with no options, then sketch nameable choices with trade-offs and a pick, process steps are the agent's calls (spex-defined choices such as inbox seeds, related brainstorms, issue creation and next steps stay with the user), read from how the user talks whether they want to own the how, do recon instead of offering it, text sketches for things the user will look at, never reopen what was decided, and a one-sensible-way first message that ends with a short design for approval.",
       "key_sections_modified": [
         "Overview: Output is brainstorm document not spec",
         "Checklist: 10-step brainstorm workflow with idea inbox",
@@ -101,7 +101,8 @@
         "Sync Process: Archive completed brainstorms to attic",
         "Red Flags: adapted from upstream 7.0 table",
         "Example Flow: open questions and playback instead of lettered menus",
-        "Key Principles: YAGNI, WHAT/WHY focus, separate from specify"
+        "Key Principles: YAGNI, WHAT/WHY focus, separate from specify",
+        "Understanding the idea (7.0.2): first-message why/choices/short-design branches, ask-only-what-changes-the-build rule, get them describing, do recon, show don't tell as text sketches"
       ],
       "spex_additions": [
         "## Prerequisites (calls spec-kit)",
@@ -121,7 +122,8 @@
         "Opt-out offer ('or I just dive in') - spex brainstorm is always invoked explicitly, upstream 7.0.1 drops the offer in that case too",
         "Visual companion (superpowers-specific infrastructure)",
         "6.3 Red Flags table (replaced by the 7.0 table, which was adapted)",
-        "Key Principles folded into points of use (spex keeps separate section for clarity)"
+        "Key Principles folded into points of use (spex keeps separate section for clarity)",
+        "7.0.2 visual companion offer gating and start-server.sh fix (visual companion not used in spex)"
       ],
       "future_consideration": "Sizing (7.0 Size the Work) could let brainstorm skip specify for small changes. A builder check before the handoff to specify (fresh subagent reads the brainstorm document as the specifier and lists what it would still need to ask) is a cheap addition if review-spec findings keep tracing back to brainstorm gaps. A spike offer would need a HARD-GATE exception like upstream's (throwaway, keeping it is a new request)."
     }

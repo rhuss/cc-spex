@@ -37,7 +37,7 @@ You MUST create a task for each of these items and complete them in order:
 2. **Explore project context** - check files, specs, constitution, recent commits
 3. **Check idea inbox** - check `brainstorm/idea-inbox.md` for accumulated ideas from reviews, offer as brainstorm seeds
 4. **Check for related brainstorms** - scan `brainstorm/` for existing docs on similar topics, offer to update or create new
-5. **Ask clarifying questions** - one at a time, open questions first, grounded in what the project and earlier answers already tell you; play back your understanding as it forms
+5. **Ask clarifying questions** - only when the answer would change what gets built and nothing already answers it; one at a time, why first, grounded in what the project and earlier answers already tell you; play back your understanding as it forms
 6. **Lay out the approaches** - in a message of their own: the 2-3 that survive, grounded in the project, with trade-offs and your recommendation
 7. **Reach agreement** - confirm the chosen approach and scope with the user
 8. **Write brainstorm document** - persist session summary to `brainstorm/NN-topic-slug.md`, optionally create GitHub/GitLab issue. If seeded from inbox items, remove consumed entries from `brainstorm/idea-inbox.md`
@@ -91,7 +91,7 @@ Spec-kit must be initialized before brainstorming. If `.specify/` directory does
 - Scan `brainstorm/` directory for existing brainstorm documents (triggers revisit detection, see step 4 in checklist)
 - Check if `brainstorm/idea-inbox.md` exists and has entries (triggers inbox seed offering, see step 3 in checklist)
 - When the user pointed at something (an issue, an inbox entry, a spec, a handoff, files, an earlier conversation), read it and the code or material it connects to. Keep reading until you can explain how the relevant parts work today and what this change would touch.
-- Never ask what the project or the user's context already answers.
+- Never ask what the project or the user's context already answers, or reopen what they have already decided.
 
 **Check idea inbox (step 3):**
 
@@ -124,23 +124,28 @@ After exploring project context, check if `brainstorm/idea-inbox.md` exists and 
 
 Move the work forward with one of these:
 
-- **They have already said what they want** (a detailed request, an issue, an inbox entry, a spec): aim for about 200 words for the whole message. Echo the request back in your own words so they can see whether you have its shape: what they want, who it is for, and why, as far as they have said. Add what you found that bears on it: how the relevant parts work today and what the change would touch. If you found something they may not have considered that would change what they are asking for or how it has to be built (a constraint, a conflict, a cheaper path), say so plainly. End with one line inviting corrections, then one question about the thing their request leaves open whose answer would most change what gets built.
+- **They have already said what they want** (a detailed request, an issue, an inbox entry, a spec): aim for about 200 words for the whole message. Echo the request back in your own words so they can see whether you have its shape: what they want, who it is for, and why, as far as they have said. Add what you found that bears on it: how the relevant parts work today and what the change would touch. If you found something they may not have considered that would change what they are asking for or how it has to be built (a constraint, a conflict, a cheaper path), say so plainly. End with one line inviting corrections. Then:
+  - If they have not told you why they want it, even if you can guess, ask about that: one open question in their own terms, with nothing to pick from.
+  - If they have told you why, and their request and the project leave open something whose answer would change what gets built, ask about the one that would change it most. When its choices can be named, sketch each concretely, with what it trades off and which you would pick.
+  - If nothing like that is open, there is one sensible way: end with a short design (the approach, a line on why the others do not fit, and the brainstorm summary in a few lines) and ask them to approve it. Their approval covers the approach and the summary: write the brainstorm document as approved.
 - **They have not:** one open question, in their own terms, about the biggest thing the request leaves unsettled. Say why you are asking: what the answer would change about what gets built.
 
-Brainstorming is always invoked explicitly here, so do not offer to skip the questions. End with your question; the process shows itself.
+Brainstorming is always invoked explicitly here, so do not offer to skip the questions. End there; the process shows itself.
 
 **Ask questions to refine:**
-- Only one question per message: a single sentence with no list of example answers hanging off it. If a topic needs more exploration, break it into multiple questions.
-- **Open questions first.** Their own words carry intent that your options cannot. Offer a short menu only when they are stuck. When they say "just guess" or "what do you think?", propose something concrete.
+- Ask a question only when the answer would change what gets built and neither the request nor the project answers it. Otherwise, state your call and your reason as a proposal they can correct, and move the work forward. Process steps are your calls (looking further, how to show something): do them and say so. The spex choices this command defines (inbox seeds, related brainstorms, issue creation, next steps) stay with the user.
+- Only one question per message. If a topic needs more exploration, break it into multiple questions.
+- **Get them describing.** Until you know why they want it, ask open questions with no example answers attached. Their own words carry intent that your options cannot. Once you know why, when a decision has choices you can name, sketch each concretely, with what it trades off and which you would pick. When they say "just guess" or "what do you think?", propose something concrete.
 - **Make every question specific** to their project and what they have told you. Build each question on their last answer or on something you found, so it helps them think through a consequence or a case they may have missed. When the reason is not already plain, say what the answer would change. A proposal they can correct, plus your reason for it, often beats a question.
 - Use plain language, pitched just a little above where the user is. Match their vocabulary and never use process jargon or quote this command at them.
 - **Ground to cover** (territory, not a script; never read these out as questions): what kind of thing this is and what makes it special; why now, and what success looks like to them; goals, non-goals, and anti-goals (what would make this a failure even if it technically works); prior art they have seen elsewhere, loved or hated; current state (what exists now, what they have tried); dependencies and integrations; the details they care about.
 - Knowing the kind of thing being built does not tell you why the user wants it. When purpose or intended use is missing, ask about that before proposing approaches.
-- **How it gets made.** Find out early which choices about platform, language, libraries, or tooling they want to own, which they are handing over, and what they already have to work with. Choices they own become constraints in Key Requirements. When there is existing work, build on what it already uses. Anything you fill in goes into the document as your proposal with your reason, never as something they agreed to. Everything else about the how stays with the plan phase.
-- **Offer recon.** Once you have a bit of grounding and looking further would help, offer to go look: deeper into the codebase, their own files and data, or the web. Say what you would look for. They decide whether you go.
+- **How it gets made.** Read from how they talk which choices about platform, language, libraries, or tooling they want to make. Someone who raises the how or asks about trade-offs wants the options with your pick. Someone who talks about outcomes is handing you the how: make those calls and state each in a line. Choices they own become constraints in Key Requirements. When there is existing work, build on what it already uses. Anything you fill in goes into the document as your proposal with your reason, never as something they agreed to. Everything else about the how stays with the plan phase.
+- **Do recon.** Once you have a bit of grounding and looking further would help, go look: deeper into the codebase, their own files and data, or the web. Say what you looked for and what you found.
+- **Show, don't tell.** When seeing would help more than reading (a screen, a layout, a CLI output, a document they will look at), sketch it in text: a few lines of what they would see.
 
 **Play it back as you go:**
-As soon as you understand one part well enough to describe it (what it is for and who it serves, say, or how one piece should behave), describe that part back in about 200-300 words, then return to questions about the next part. Playback and questions alternate through the conversation; the last chunk covers whatever is left. Only what they said goes in as theirs. Anything you filled in goes in as your proposal, with your reason. End each chunk by asking what is wrong or missing, and incorporate their answer before treating that part as settled. When the request already supplies purpose and constraints, reflect that understanding instead of asking the same questions again. Laying out the approaches comes after this, not before.
+As soon as you understand one part well enough to describe it (what it is for and who it serves, say, or how one piece should behave), describe that part back in about 200-300 words, then return to questions about the next part. Playback and questions alternate through the conversation; the last chunk covers whatever is left. Only what they said goes in as theirs. Anything you filled in goes in as your proposal, with your reason. If a chunk describes something they will look at, put a text sketch next to the description. End each chunk by asking what is wrong or missing, and incorporate their answer before treating that part as settled. When the request already supplies purpose and constraints, reflect that understanding instead of asking the same questions again. Laying out the approaches comes after this, not before.
 
 **Remember:** You're exploring WHAT needs to happen, not HOW it will be implemented.
 
@@ -148,9 +153,9 @@ As soon as you understand one part well enough to describe it (what it is for an
 
 Once you understand what they want, and before you write anything up, put the ways of building it in a message of its own:
 - Come up with several real alternatives and drop the weak ones, including any that work against why they want it and any the existing project rules out.
-- Present the two or three that remain. Ground each in what the project actually does and say what it trades off (complexity, maintainability, user impact).
-- Lead with your recommendation and say why, then ask which way they want to go.
-- When there is genuinely one sensible way, say so and explain why the others do not fit. Still record the alternatives you dropped in the brainstorm document.
+- Sketch the two or three that remain concretely enough to picture. Ground each in what the project actually does and say what it trades off (complexity, maintainability, user impact).
+- Lead with your recommendation and say why, then ask which way they want to go. If they have handed you the how, say you will go with your pick instead.
+- When there is genuinely one sensible way, say so in that message and explain why the others do not fit; the summary for approval comes in the next one. Still record the alternatives you dropped in the brainstorm document.
 
 This is about how it gets built at the level of approach, not implementation detail. "Cache the result" versus "recompute on every request" belongs here; "use Redis for caching" does not.
 
@@ -669,7 +674,8 @@ After the commit, the sync process is complete. Exit without offering the normal
 
 - **Look before you ask** - Never ask what the project or the user's context already answers
 - **One question at a time** - Don't overwhelm with multiple questions
-- **Open questions first** - Their own words carry intent your options cannot; offer a short menu only when they are stuck
+- **Ask only what changes the build** - Otherwise state your call as a proposal they can correct
+- **Why first, then named choices** - Ask openly until you know why they want it; after that, sketch nameable choices with trade-offs and your pick
 - **Say your defaults out loud** - A default they never heard is one they could not reject; mark it as your call in the document
 - **YAGNI ruthlessly** - Remove unnecessary features from all specs
 - **Explore alternatives** - Always lay out 2-3 approaches, in a message of their own, before settling
@@ -699,10 +705,12 @@ After the commit, the sync process is complete. Exit without offering the normal
 
 | Thought | Reality |
 |---------|---------|
-| "I'll offer a menu of what they might want" | Options steer. Ask them to describe it first. |
+| "I'll offer a menu of what they might want" | Options steer. Until you know why, ask them to describe it. |
+| "Which one?" (with a choice I could name) | Sketch the options with trade-offs and recommend one. |
+| "I'll ask where to put this / whether to look further" | Process steps are your calls. Do them and say so. |
 | "The project probably answers this, but I'll ask to be safe" | Read it. Never ask what the context already answers. |
 | "I'll fill in sensible defaults" | Good. Say them out loud and mark them as yours in the document. A default they never heard is one they could not reject. |
-| "I've answered their questions, so I'll write the document" | Lay out the approaches first, in a message of their own, and let them pick. |
+| "I've answered their questions, so I'll write the document" | Lay out the approaches first, in a message of their own, and let them pick (or, when nothing was open from the start, in your first message's short design). |
 | "I should explain the process first" | Ask your question. The process shows itself. |
 | "They said 'sounds good' to the idea" | Approval covers what you showed them. An approach they have not seen laid out is not chosen. |
 | "This is small, I'll skip the document" | The brainstorm document is the handoff to specify. Write it. |
