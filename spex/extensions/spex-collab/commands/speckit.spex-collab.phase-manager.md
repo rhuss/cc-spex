@@ -234,8 +234,8 @@ guidance. Consult `.specify/extensions/spex/docs/review-writing.md` if installed
 Open with the use case or cases this phase delivers. For a bug, lead with the
 observed behavior, expected behavior, and fix. Summarize the key additions
 visible against `PR_BASE` and say what is ready to review in this phase.
-Preserve any explicit user text. Link to the review guide after the opening for
-detailed review notes.
+Preserve any explicit user text. Link to the review guide after the opening
+when reviewers can access it and the full notes add context.
 
 {harness:interactive-choice}:
 

@@ -185,10 +185,11 @@ Follow the target repository's PR template and writing guidance. Consult
 intended use case, listing distinct use cases if several apply. For a bug, lead
 with the observed and expected behavior and briefly describe the proposed fix.
 Summarize the key decisions ready for review and say that implementation follows
-spec approval. Link to the review guide for detailed context. If existing
-visuals help explain the proposal, link accessible material and label what it
-shows. Preserve any explicit user text. Write the draft as a literal temporary
-Markdown file outside the checkout and set `PR_BODY_FILE` to its path.
+spec approval. Link to the review guide when reviewers can access it. If
+existing visuals help explain the proposal, label what they show and link to
+accessible material. Preserve any explicit user text. Write the draft as a
+literal temporary Markdown file outside the checkout and set `PR_BODY_FILE` to
+its path.
 
 ```bash
 gh pr create ${REPO_FLAG} --base main --title "${FEATURE_NAME} [Spec]" ${LABEL_FLAG} \

@@ -12,7 +12,12 @@ Use the first suitable section of any required repository template for the openi
 
 **Feature example**
 
-> People switching among many workspaces can keep active work in reach as idle work moves down the sidebar. People working across machines can see all their active workspaces together.
+> **Use cases**
+>
+> - When you switch among many workspaces, keep active work in reach as idle work moves down the sidebar.
+> - When you work across machines, see all your active workspaces together.
+>
+> **Key additions**
 >
 > - Opt-in activity ordering keeps active workspaces in place and moves idle ones down.
 > - Optional archiving clears long-idle workspaces.
@@ -26,7 +31,7 @@ Use the first suitable section of any required repository template for the openi
 
 When a change is easier to review by seeing it, look for the repository's sandbox, fixture, walkthrough, or capture recipe. Capture the running change with the documented tooling when available. Choose a screenshot for a static change and a short recording for an interaction or animation. Check that the capture shows the intended behavior and contains only material suitable for the target PR.
 
-Keep local captures in a scratch directory. Follow the repository's documented attachment or hosting process, using a supported tool as part of the authorized PR operation. If capture or attachment is unavailable, report the limitation to the author and keep the PR usable with a short try-it command or accessible evidence link when available. Omit local paths and failed or unverified links from the published body. If creation returned an error after an upload attempt, check whether the PR already exists before retrying.
+Keep local captures in a scratch directory. Follow the repository's documented attachment or hosting process, using a supported tool as part of the authorized PR operation. If capture or attachment is unavailable, report the limitation to the author and keep the PR usable with a short try-it command or accessible evidence link when available. Omit local paths and failed or unverified links from the published body. If creation returned an error after an upload attempt, check whether the PR already exists before retrying. Keep the temporary body file until creation succeeds or retrying is finished.
 
 ## PR comments
 
