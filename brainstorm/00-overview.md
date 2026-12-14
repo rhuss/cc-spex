@@ -1,6 +1,6 @@
 # Brainstorm Overview
 
-Last updated: 2026-12-12
+Last updated: 2026-12-14
 
 ## Sessions
 
@@ -32,6 +32,7 @@ Last updated: 2026-12-12
 | 55 | 2026-11-03 | permission-rule-modernize | active | - | - |
 | 56 | 2026-11-11 | implement-model-override | active | - | - |
 | 57 | 2026-12-12 | small-change-fast-path | active | - | - |
+| 58 | 2026-12-14 | codex-init-asks-like-claude | active | - | - |
 
 ## Open Threads
 
