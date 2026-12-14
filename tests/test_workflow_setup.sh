@@ -233,6 +233,12 @@ run_case "explicit spex-teams" "$teams" -i integration=claude -i extensions=spex
 assert_enabled "explicit spex-teams" "$teams" "spex-gates,spex-teams"
 echo "PASS: an explicit list enables only the listed extensions plus spex-gates"
 
+# spex only (the Codex skill passes this when no optional extension is chosen)
+none="$(new_project select-none)"
+run_case "spex only" "$none" -i integration=claude -i extensions=spex -i security=safe
+assert_enabled "spex only" "$none" ""
+echo "PASS: extensions=spex enables no optional extension"
+
 # all, then a legacy declaration with spex-detach, then recommended
 all="$(new_project select-all)"
 run_case "all" "$all" -i integration=claude -i extensions=all -i security=safe

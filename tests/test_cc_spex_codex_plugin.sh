@@ -165,6 +165,12 @@ run_bootstrap "$proj" "$BOOTSTRAP" --security autonomous
 assert_eq "integration and security only" "integration=codex
 security=autonomous" "$(input_lines)"
 
+echo "Test: a declaration with --extensions spex (no optional extension)"
+run_bootstrap "$proj" "$BOOTSTRAP" --extensions spex
+assert_eq "exit code 0" "0" "$RC"
+assert_eq "integration and extensions=spex only" "integration=codex
+extensions=spex" "$(input_lines)"
+
 echo "Test: explicit integration override"
 run_bootstrap "$proj" "$BOOTSTRAP" --integration claude
 assert_eq "integration passed through" "integration=claude" "$(input_lines)"
