@@ -386,10 +386,12 @@ If `AUTO_COMMIT` is `true` and there are uncommitted changes:
 if ! git diff --quiet || ! git diff --cached --quiet || [ -n "$(git ls-files --others --exclude-standard specs/ .specify/ 2>/dev/null)" ]; then
   git add -u
   git add specs/ .specify/ 2>/dev/null || true
-  git commit -m "review-spec: gate passed, spec updated
-
-Assisted-By: 🤖 Claude Code"
 fi
 ```
+
+With auto-commit enabled and changes staged, commit with a short subject that
+names the specification decision or gap addressed. Follow repository conventions
+and preserve applicable trailers. Add a body only when it explains context the
+diff cannot supply.
 
 Do NOT suggest manual commit commands or next steps. The workflow continues automatically.

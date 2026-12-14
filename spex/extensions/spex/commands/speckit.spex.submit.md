@@ -127,19 +127,17 @@ Invoke `/speckit-spex-gates-verify --embedded` (the full verification gate). The
 
 ## Phase 2: Commit Outstanding Changes
 
-Stage and commit ALL changes, including untracked new files created during implementation:
+Stage and commit all changes, including new files created during implementation:
 
 ```bash
 # IMPORTANT: Use git add -A (not -u) to catch untracked files.
 git add -A
-if ! git diff --cached --quiet; then
-  git commit -m "chore: final changes before submit
-
-Assisted-By: 🤖 Claude Code"
-fi
 ```
 
-If the working tree is clean (no staged or untracked changes), skip this step.
+If the index is nonempty, use the staged diff and repository conventions to write
+a short commit subject that describes the change. Add a body only for context the
+diff cannot supply and preserve applicable trailers. Commit that message. Skip
+the commit when the index is empty.
 
 ## Phase 2b: Detach Detection (spex-detach)
 
@@ -215,6 +213,30 @@ Parse the JSON output to extract context variables:
 
 Determine the PR action based on context:
 
+### Drafting a new PR body
+
+For either creation path, read `.specify/extensions/spex/docs/review-writing.md`
+when available and follow the target repository's contributor guidance and PR
+template. Use the user brief, issue or spec when available, and the diff against
+the intended base. For a feature, open with the use case and a short list of key
+additions. List distinct use cases when more than one applies. For a bug, state
+the observed behavior, expected behavior, and fix up front. Put that opening in
+the first suitable section of any required template. Keep verification and links
+when they help the reviewer try or assess the change.
+
+For a change that benefits from visual evidence, look for a repository capture
+recipe or runnable fixture. Use a screenshot for a static change and a short
+recording for an interaction. Check the real capture and follow the repository's
+supported attachment process with the authorized PR operation. Report any
+capture or attachment limitation and continue with usable text. Use a short
+try-it command or accessible evidence link if available.
+
+Write the complete Markdown draft as a literal temporary file outside the
+checkout, referred to below as `PR_BODY_FILE`. Keep it for any retry. Append
+attachment flags only if the repository's process and the available tool support
+them. Keep explicit user-provided text and any applicable attribution intact.
+These drafting steps apply when creating a PR. Option B1 only pushes.
+
 ### Option D: Push Clean PR Branch to Upstream (spex-detach)
 
 Only available when `DETACH_ENABLED` is true.
@@ -224,8 +246,6 @@ REMOTE=$(git remote | grep -x upstream 2>/dev/null || echo origin)
 git push -u "$REMOTE" "$DETACH_PR_BRANCH"
 
 FEATURE_BRANCH=$(git branch --show-current)
-SPEC_DIR="specs/${FEATURE_BRANCH}"
-FEATURE_NAME=$(head -1 "$SPEC_DIR/spec.md" 2>/dev/null | sed 's/^# Feature Specification: //' || echo "$FEATURE_BRANCH")
 
 # Determine target repo for PR
 REPO_FLAG=""
@@ -233,20 +253,17 @@ if git remote | grep -qx upstream 2>/dev/null; then
   UPSTREAM_REPO=$(git remote get-url upstream 2>/dev/null | sed 's|.*github\.com[:/]||; s|\.git$||')
   [ -n "$UPSTREAM_REPO" ] && REPO_FLAG="--repo $UPSTREAM_REPO"
 fi
+```
 
+Draft the title and body from the clean branch's visible changes. Use any local
+spec for context and keep private artifact paths and branches out of the
+description. Set `PR_TITLE` and prepare `PR_BODY_FILE` as described above.
+
+```bash
 gh pr create ${REPO_FLAG} \
   --head "$DETACH_PR_BRANCH" \
-  --title "$FEATURE_NAME" \
-  --body "$(cat <<PREOF
-## Summary
-
-$FEATURE_NAME
-
-> Spec artifacts are preserved on the \`$FEATURE_BRANCH\` feature branch.
-
-Assisted-By: 🤖 Claude Code
-PREOF
-)"
+  --title "$PR_TITLE" \
+  --body-file "$PR_BODY_FILE"
 ```
 
 After PR creation:
@@ -287,7 +304,6 @@ When no existing PR and `DETACH_ENABLED` is false:
 REMOTE=$(git remote | grep -x upstream 2>/dev/null || echo origin)
 BRANCH=$(git branch --show-current)
 SPEC_DIR="specs/${BRANCH}"
-FEATURE_NAME=$(head -1 "$SPEC_DIR/spec.md" | sed 's/^# Feature Specification: //')
 
 # When working in a fork, target PRs against the upstream repository
 REPO_FLAG=""
@@ -297,11 +313,10 @@ if git remote | grep -qx upstream 2>/dev/null; then
 fi
 
 REVIEWERS_REL="$SPEC_DIR/REVIEWERS.md"
-REVIEWERS_LINK=""
+REVIEWERS_URL=""
 if [ -f "$REVIEWERS_REL" ]; then
   REMOTE_URL=$(git remote get-url "$REMOTE" 2>/dev/null | sed 's/\.git$//' | sed 's|git@github.com:|https://github.com/|')
   REVIEWERS_URL="${REMOTE_URL}/blob/${BRANCH}/${REVIEWERS_REL}"
-  REVIEWERS_LINK="> **[Review Guide](${REVIEWERS_URL})** for full context: motivation, key decisions, and scope boundaries."
 fi
 
 COLLAB_CONFIG=".specify/extensions/spex-collab/collab-config.yml"
@@ -325,28 +340,22 @@ Assisted-By: 🤖 Claude Code"
 fi
 
 git push -u "$REMOTE" "$BRANCH"
-
-gh pr create ${REPO_FLAG} \
-  --title "$FEATURE_NAME [Spec + Impl]" ${LABEL_FLAG} \
-  --body "$(cat <<PREOF
-$REVIEWERS_LINK
-
-## Summary
-
-Implementation of $FEATURE_NAME.
-
-## Artifacts
-
-- Spec: \`$SPEC_DIR/spec.md\`
-- Plan: \`$SPEC_DIR/plan.md\`
-- Tasks: \`$SPEC_DIR/tasks.md\`
-
-Assisted-By: 🤖 Claude Code
-PREOF
-)"
 ```
 
-If the label doesn't exist in the repo, `gh pr create --label` will fail. In that case, retry without the label and warn:
+Draft a concise title and body. Follow the repository's title format. If it has
+none and the diff contains both the spec and implementation, use the existing
+`[Spec + Impl]` suffix. Set `PR_TITLE` and prepare `PR_BODY_FILE` as described
+above. Include a spec or review guide link after the opening when it is
+accessible to reviewers and adds context.
+
+```bash
+gh pr create ${REPO_FLAG} \
+  --title "$PR_TITLE" ${LABEL_FLAG} \
+  --body-file "$PR_BODY_FILE"
+```
+
+If the label doesn't exist in the repo, retry without the label using the same
+title, body file, and supported attachment arguments. Warn:
 ```
 Warning: Label "${IMPL_LABEL}" not found in this repo. PR created without label.
 To create it: gh label create "${IMPL_LABEL}" --color 0e8a16 --description "Implementation PR"
@@ -619,15 +628,9 @@ When `CI_STATUS` is `"failing"`:
    - Extract the run ID from the URL and read the failure log: `gh run view <RUN_ID> --log-failed 2>/dev/null`
    - Scope the fix to files in the PR diff: `gh pr diff "$PR_NUMBER" --name-only 2>/dev/null`
    - Attempt to fix the issue based on the failure log, restricted to the PR's changed files
-   - If a fix is made, commit and push:
-     ```bash
-     git add -u
-     git commit -m "fix: address CI failure (watch mode attempt $((FIX_ATTEMPTS + 1)))
-
-     Assisted-By: 🤖 Claude Code"
-     REMOTE=$(git remote | grep -x upstream 2>/dev/null || echo origin)
-     git push "$REMOTE" "$(git branch --show-current)"
-     ```
+   - If a fix is made, stage the tracked changes with `git add -u`, write a
+     concise commit message naming the fix, and commit and push to the same
+     branch and remote. Keep the attempt count in the watch state.
    - Update fix attempts: `"$SHIP_STATE" watch-update ci_fix_attempts "$((FIX_ATTEMPTS + 1))"`
    - Continue the loop (schedule next poll)
 

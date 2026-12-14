@@ -229,12 +229,13 @@ if [ "$LABELS_ENABLED" = "true" ]; then
 fi
 ```
 
-The PR body MUST begin with:
-```
-> **[Review Guide](REVIEWERS_URL)** for full context: motivation, key decisions, and scope boundaries.
-```
-
-Followed by the phase section content (What Changed, Spec Compliance, Focus Areas, AI Assumptions).
+For a new PR body, follow the target repository's PR template and writing
+guidance. Consult `.specify/extensions/spex/docs/review-writing.md` if installed.
+Open with the use case or cases this phase delivers. For a bug, lead with the
+observed behavior, expected behavior, and fix. Summarize the key additions
+visible against `PR_BASE` and say what is ready to review in this phase.
+Preserve any explicit user text. Link to the review guide after the opening for
+detailed review notes.
 
 {harness:interactive-choice}:
 
@@ -246,16 +247,21 @@ Followed by the phase section content (What Changed, Spec Compliance, Focus Area
 
 **If "Create PR"**:
 
-```bash
-gh pr create ${REPO_FLAG} --base "${PR_BASE}" --title "$PR_TITLE" ${LABEL_FLAG} --body "$(cat <<PR_BODY
-> **[Review Guide](${REVIEWERS_URL})** for full context: motivation, key decisions, and scope boundaries.
+Write the draft as a literal temporary Markdown file outside the checkout and set
+`PR_BODY_FILE` to its path. For a visual change, look for the project's capture
+recipe. Check a real screenshot for a static change or a recording for an
+interaction and attach it through the documented process when supported. If
+capture or attachment is unavailable, report the limitation and keep the text
+useful with a runnable example or accessible evidence link where available.
 
-[PR body content from REVIEWERS.md phase section]
-PR_BODY
-)"
+```bash
+gh pr create ${REPO_FLAG} --base "${PR_BASE}" --title "$PR_TITLE" ${LABEL_FLAG} \
+  --body-file "$PR_BODY_FILE"
 ```
 
-If the label doesn't exist in the repo, `gh pr create --label` will fail. In that case, retry without the label and warn:
+Include the project's supported attachment arguments when applicable. If the
+label doesn't exist, retry without it using the same title, body file, and
+attachment arguments. Warn:
 ```
 Warning: Label "${IMPL_LABEL}" not found in this repo. PR created without label.
 To create it: gh label create "${IMPL_LABEL}" --color 0e8a16 --description "Implementation PR"
@@ -297,9 +303,7 @@ gh CLI not found. To create the PR manually:
 Branch: [current branch name]
 Target: [PR_BASE]
 Suggested title: [Feature Name] [Spec + Impl (N/T)]
-Suggested body (start with the review guide link):
-  > **[Review Guide](REVIEWERS_URL)** for full context: motivation, key decisions, and scope boundaries.
-  [phase section content]
+Suggested body: [draft the same use-case or bug opening and phase summary, then link the review guide]
 ```
 
 Then present options to the user:

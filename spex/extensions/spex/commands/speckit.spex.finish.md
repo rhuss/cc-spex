@@ -261,12 +261,11 @@ When Phase 0 passed, found a recorded pass, `--no-verify` was given, or spex-gat
 
 ```bash
 git add -A
-if ! git diff --cached --quiet; then
-  git commit -m "chore: final changes before finish
-
-Assisted-By: 🤖 Claude Code"
-fi
 ```
+
+If the index is nonempty, use the staged diff to write a short subject that
+describes the change and follows repository conventions. Add a body only when it
+explains context the diff cannot supply. Preserve applicable trailers and commit.
 
 ### Step 1.5: Archive (when spex-detach is enabled)
 
@@ -319,29 +318,19 @@ COMMIT_COUNT=$(git rev-list --count "$MERGE_BASE"..HEAD)
 
 If `COMMIT_COUNT` is 1, skip the squash step entirely. The branch already has a single commit.
 
-### Step 4: Generate conventional commit message
+### Step 4: Generate a concise commit message
 
-Read context to generate the message:
-- The spec's feature name and key requirements from `$FEATURE_DIR/spec.md` (resolved in Phase 0)
-- The git diff summary: `git diff --stat "$MERGE_BASE"..HEAD`
-- The list of changed files to determine scope
+Read the repository's commit guidance and consult
+`.specify/extensions/spex/docs/review-writing.md` when available. Use the actual
+changes since `$MERGE_BASE`, the spec when available, and the user or issue
+context to write an outcome-oriented subject. Add a short body only when it
+explains the reason, a constraint, or a consequence future readers need.
+Preserve applicable trailers.
 
-**Type detection heuristic:**
-- If spec title contains "fix" or brainstorm was about a bug: `fix`
-- If spec involves refactoring existing code: `refactor`
-- If spec adds documentation: `docs`
-- Default: `feat`
-
-**Scope** is derived from the primary directory of change (e.g., `extensions`, `scripts`, `docs`).
-
-**Message format:**
-```
-<type>(<scope>): <description>
-
-<body summarizing spec and key changes>
-
-Assisted-By: 🤖 Claude Code
-```
+Use the repository's subject format. When it has no established convention, use
+a conventional commit subject. Choose the type from the delivered change, such
+as `fix`, `feat`, `refactor`, or `docs`. Include a scope if it helps identify
+the affected area.
 
 ### Step 5: Present message to user for approval
 

@@ -26,6 +26,8 @@ Markdown extension commands drive the behavior. Existing Spec Kit extension inst
 | `spex/extensions/spex-collab/commands/speckit.spex-collab.reviewers.md` | Draft a spec-only PR after approval |
 | `spex/extensions/spex-collab/commands/speckit.spex-collab.phase-manager.md` | Draft a phase-scoped PR after approval |
 | `spex/extensions/spex-collab/commands/speckit.spex-collab.revise.md` | Report the revision outcome and create a meaningful commit |
+| `spex/extensions/spex-gates/commands/speckit.spex-gates.review-{spec,plan}.md` | Name the decision or gap addressed by an automatic review-fix commit |
+| `spex/extensions/spex-teams/commands/speckit.spex-teams.orchestrate.md` | Apply repository conventions to teammate-authored commit messages |
 | `README.md` | Document the drafting default at the workflow entry point |
 
 ## Design
