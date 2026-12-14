@@ -206,8 +206,9 @@ spex COMMANDS (helpers and configuration)
                                 --extensions recommended|all|interactive|NAME,NAME
                                 --security safe|autonomous|yolo|interactive
                                 --integration codex|claude|opencode|auto (default codex)
-                                Defaults (recommended, safe) apply only without
-                                .specify/spex.json; otherwise the stored choice is reused
+                                --refresh|--update
+                                Asks about extensions and security (like /spex:init);
+                                --refresh or --update reuses .specify/spex.json
                                 After setup, asks once per project whether to add
                                 "task progress" to the Codex footer and terminal title
                                 (edits ~/.codex/config.toml or $CODEX_HOME/config.toml;

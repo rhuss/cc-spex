@@ -222,20 +222,22 @@ codex plugin add cc-spex@cc-spex
 Then, in a Codex session inside your project:
 
 ```text
-$cc-spex-init
+$cc-spex-init                                          # asks about extensions and security
+$cc-spex-init --refresh                                # re-applies the stored choice, asks nothing
 $cc-spex-init --extensions all --security autonomous
-$cc-spex-init --extensions spex-gates,spex-teams
+$cc-spex-init --extensions spex-gates,spex-teams       # asks only about security
 ```
 
 | Option | Values | Default |
 |--------|--------|---------|
 | `--integration` | `codex`, `claude`, `opencode`, `auto` | `codex` |
-| `--extensions` | `recommended`, `all`, `interactive`, or `NAME,NAME` | `recommended` |
-| `--security` | `safe`, `autonomous`, `yolo`, `interactive` | `safe` |
+| `--extensions` | `recommended`, `all`, `interactive`, or `NAME,NAME` | asks |
+| `--security` | `safe`, `autonomous`, `yolo`, `interactive` | asks |
+| `--refresh`, `--update` | (no value) | off |
 
-The `--extensions` and `--security` defaults apply only to a project without `.specify/spex.json`. When the declaration exists, `$cc-spex-init` without options re-applies the stored selection and security unchanged (it names the stored security level before it runs); pass an option to change it. `$cc-spex-init` always sets the declaration's `harness` to `codex`. The `interactive` values currently apply `recommended` and `safe` with a notice, because spec-kit's prompt step does not return the reply; pass an explicit list or level instead. The spex source is taken from `SPEX_SOURCE` when set, from `./spex` when you run it inside the cc-spex repository, and from the installed plugin otherwise. Start a new Codex session after init so the generated `$speckit-*` skills are discovered, then try `$speckit-spex-help`.
+A plain `$cc-spex-init` asks which extensions to enable and which security level to use, like `/spex:init` in Claude Code, whether or not the project already has `.specify/spex.json`. An `--extensions` or `--security` option answers its question (`interactive` means "ask"). `$cc-spex-init --refresh` (or `--update`) asks nothing and re-applies the stored selection and security from `.specify/spex.json`, or `recommended` and `safe` without one; it names the stored security level before it runs. In Codex, `--update` does not upgrade the `specify` CLI. `$cc-spex-init` always sets the declaration's `harness` to `codex`. The spex source is taken from `SPEX_SOURCE` when set, from `./spex` when you run it inside the cc-spex repository, and from the installed plugin otherwise. Start a new Codex session after init so the generated `$speckit-*` skills are discovered, then try `$speckit-spex-help`.
 
-To update later, run `codex plugin marketplace upgrade cc-spex` and re-run `$cc-spex-init` in your projects.
+To update later, run `codex plugin marketplace upgrade cc-spex` and run `$cc-spex-init --refresh` in your projects (or a plain `$cc-spex-init` to choose again).
 
 #### Ship progress in Codex
 

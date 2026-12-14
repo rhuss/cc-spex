@@ -9,6 +9,64 @@ This plugin bundles the complete Spex source (setup workflow, extensions and
 scripts). Initialization runs from that installed copy. Nothing is cloned or
 downloaded, and no temporary checkout is created.
 
+A plain `$cc-spex-init` asks which extensions to enable and which security
+level to use, the same way the Claude Code init does. `$cc-spex-init --refresh`
+re-applies the stored choice without asking.
+
+## Ask about extensions and security
+
+With `--refresh` or `--update`, ask nothing: run the bootstrap without
+`--extensions` and `--security` unless the user passed them, so the stored
+selection in `.specify/spex.json` is applied (or `recommended` and `safe` when
+there is none). Never pass `--refresh` or `--update` to `bootstrap.sh`. In
+Codex, `--update` does not upgrade the `specify` CLI; say so in the report
+when the user passed it.
+
+Otherwise ask before running the bootstrap, on every run, whether or not
+`.specify/spex.json` exists.
+Ask only the questions that the user's flags did not answer: `--extensions`
+with a list, `recommended` or `all` answers both extension questions, and
+`--security` with a level answers the security question. The value
+`interactive` answers nothing, so its question is asked.
+
+Ask all remaining questions in one message, using this block (leave out the
+parts the flags already answered), and wait for the reply:
+
+```text
+Quality & review extensions (any, or "none"):
+  1. spex-gates: Quality gates on speckit commands (review-spec, review-code, verification)
+  2. spex-deep-review: Multi-perspective code review with autonomous fix loop (5 agents)
+  3. spex-teams: Parallel implementation with spec guardian review (experimental, requires spex-gates; runs sequentially in Codex)
+Workflow extensions (any, or "none"):
+  4. spex-worktrees: Git worktree isolation before the feature branch (requires the git extension)
+  5. spex-collab: Phase-split collaboration with REVIEWERS.md for team PRs
+  6. spex-detach: Strip spec artifacts at PR time for repos that don't use SDD
+Security (one):
+  a. Safe: leave Codex permissions as configured
+  b. Autonomous (Recommended): spex-project permission profile (workspace and git dir writable, no network, auto-reviewed approvals)
+  c. YOLO: full access, no approval prompts (needs a Git repository)
+Stored now: <extensions>; security <level>
+Reply like "1 2 4 b".
+```
+
+Show the `Stored now:` line only when `.specify/spex.json` exists. Read it with
+`jq -c '{extensions, security}' .specify/spex.json` and list the optional
+extensions without `spex` (write "none" when there are none).
+
+Accept the reply by number or by name. "none", or no pick from a group, means
+no extension from that group. If a part of the reply is unclear, ask again for
+that part only.
+
+Apply the answer:
+
+- Pass the chosen extensions as `--extensions NAME,NAME`. When no optional
+  extension is chosen, pass `--extensions spex`.
+- Pass the security answer as `--security LEVEL`, mapped as
+  Safe to `safe`, Autonomous to `autonomous`, YOLO to `yolo`.
+- When `spex-deep-review`, `spex-teams` or `spex-collab` is chosen without
+  `spex-gates`, setup enables `spex-gates` as well. Tell the user:
+  "**Note:** spex-gates was auto-enabled because <extension> depends on it."
+
 ## Run the bootstrap
 
 Resolve the absolute path of `scripts/bootstrap.sh` from this skill
@@ -16,15 +74,9 @@ directory. Run it as `sh <absolute path>/scripts/bootstrap.sh [arguments]`
 while keeping the working directory at the project root where the user
 invoked `$cc-spex-init`. Never
 `cd` into the skill or plugin directory, and never clone the cc-spex
-repository or download Spex yourself. Pass through any arguments supplied
-after `$cc-spex-init`, with one exception below.
-
-In Codex every `$cc-spex-init` run re-runs the full setup workflow from the
-bundled source, so each run is already a refresh. There is no refresh mode and
-`bootstrap.sh` does not accept `--refresh` or `--update` (those are Claude Code
-flags). If the user passes `--refresh` or `--update`, drop that flag before
-calling `bootstrap.sh`, run the rest as usual, and mention in your report that
-the flag is unnecessary in Codex because every run refreshes from source.
+repository or download Spex yourself. Pass through the arguments supplied
+after `$cc-spex-init`, except `--refresh` and `--update`, and add the
+`--extensions` and `--security` values from the answers.
 
 The bootstrap picks the Spex source in this order:
 
@@ -37,21 +89,22 @@ show the error and stop. Do not fall back to cloning or downloading.
 
 If setup stops with `spex-worktrees requires the spec-kit git extension`, show
 the message and its fixes: add the git extension (`specify extension add git`)
-and run `$cc-spex-init` again, or re-run `$cc-spex-init --extensions NAME,NAME`
-with a selection that leaves out `spex-worktrees`. Do not disable
+and run `$cc-spex-init` again, or run `$cc-spex-init` again and choose a
+selection that leaves out `spex-worktrees`. Do not disable
 `spex-worktrees` by hand.
 
 ## Defaults and overrides
 
 The harness is always `codex` unless the user passes `--integration`.
 
-When the project has no `.specify/spex.json` yet, these defaults apply:
+These defaults apply only to a `--refresh` or `--update` run on a project
+without `.specify/spex.json`:
 
 - extensions: `recommended` (`spex-gates,spex-worktrees,spex-deep-review`)
 - security: `safe`
 
-When `.specify/spex.json` exists, the project's stored extension selection and
-security are applied unchanged. Only values the user passes explicitly
+With a declaration, such a run applies the project's stored extension
+selection and security unchanged. Only values the user passes explicitly
 override them. The bootstrap names the stored security level on stderr; when
 it prints a `NOTE:` about a security level other than `safe`, show that line
 to the user in your report.
@@ -62,19 +115,15 @@ Supported overrides:
 --integration codex|claude|opencode|auto
 --extensions recommended|all|interactive|NAME,NAME
 --security safe|autonomous|yolo|interactive
+--refresh, --update
 ```
 
-The `interactive` values currently apply `recommended` and `safe` (the setup
-workflow cannot read the reply back and prints a notice). When the user wants
-to choose, ask them yourself and pass the answer as an explicit
-`--extensions NAME,NAME` or `--security LEVEL`.
+`interactive` means "ask": the skill asks the question and never passes
+`interactive` to `bootstrap.sh`.
 
 The selection is exact: the selected extensions are enabled and every other
 optional Spex extension is disabled. `all` enables every optional extension
 except `spex-detach`, which is enabled only when named explicitly.
-
-Before running a non-default selection, summarize the selected values in one
-line. Do not conduct a survey or ask about options the user already supplied.
 
 ## Codex progress display
 
