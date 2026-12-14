@@ -46,6 +46,14 @@ A reviewer can understand the outcome of a conversation and a maintainer can rec
 - A push to an existing PR can use its existing description. An explicitly requested rewrite uses the same standard.
 - A detached contribution avoids mentioning private artifacts that reviewers cannot access.
 
+## Clarifications
+
+### Session 2026-12-14
+
+- A feature with no spec still uses the available issue, user brief, and changes as draft inputs. If the reason is unavailable, state the observable goal without inventing motivation.
+- Include compatible repository template fields around the use-case or bug opening. When an explicit repository format requires a different order, place the information in its first suitable section.
+- Documented capture and attachment tooling is optional for delivery. If a valid capture cannot be attached, report the local result and use a runnable example or accessible evidence link when available.
+
 ## Requirements
 
 ### Functional Requirements
