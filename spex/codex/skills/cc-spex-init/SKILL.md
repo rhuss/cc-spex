@@ -45,7 +45,7 @@ Security (one):
   a. Safe: leave Codex permissions as configured
   b. Autonomous (Recommended): spex-project permission profile (workspace and git dir writable, no network, auto-reviewed approvals)
   c. YOLO: full access, no approval prompts (needs a Git repository)
-Stored now: <extensions>; security <level>
+Stored now: <extensions>; security <level> (answer "keep" to reuse)
 Reply like "1 2 4 b".
 ```
 
@@ -53,9 +53,12 @@ Show the `Stored now:` line only when `.specify/spex.json` exists. Read it with
 `jq -c '{extensions, security}' .specify/spex.json` and list the optional
 extensions without `spex` (write "none" when there are none).
 
-Accept the reply by number or by name. "none", or no pick from a group, means
-no extension from that group. If a part of the reply is unclear, ask again for
-that part only.
+Accept the reply by number or by name.
+Only an explicit "none" empties a group. When the `Stored now:` line is shown,
+"keep" keeps the stored extensions of that group (or the stored security
+level). If the reply says nothing for a question that was asked, or a part of
+it is unclear, ask again for that part only. Never treat a missing answer as
+"none": the selection is exact, so it would disable the stored extensions.
 
 Apply the answer:
 

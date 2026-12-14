@@ -235,7 +235,7 @@ $cc-spex-init --extensions spex-gates,spex-teams       # asks only about securit
 | `--security` | `safe`, `autonomous`, `yolo`, `interactive` | asks |
 | `--refresh`, `--update` | (no value) | off |
 
-A plain `$cc-spex-init` asks which extensions to enable and which security level to use, like `/spex:init` in Claude Code, whether or not the project already has `.specify/spex.json`. An `--extensions` or `--security` option answers its question (`interactive` means "ask"). `$cc-spex-init --refresh` (or `--update`) asks nothing and re-applies the stored selection and security from `.specify/spex.json`, or `recommended` and `safe` without one; it names the stored security level before it runs. In Codex, `--update` does not upgrade the `specify` CLI. `$cc-spex-init` always sets the declaration's `harness` to `codex`. The spex source is taken from `SPEX_SOURCE` when set, from `./spex` when you run it inside the cc-spex repository, and from the installed plugin otherwise. Start a new Codex session after init so the generated `$speckit-*` skills are discovered, then try `$speckit-spex-help`.
+A plain `$cc-spex-init` asks which extensions to enable and which security level to use, like `/spex:init` in Claude Code, whether or not the project already has `.specify/spex.json`. An `--extensions` or `--security` option answers its question (`interactive` means "ask"). `$cc-spex-init --refresh` (or `--update`) asks nothing and re-applies the stored selection and security from `.specify/spex.json`, or `recommended` and `safe` without one; it names the stored security level before it runs. In Codex, `--update` does not upgrade the `specify` CLI. For scripted or unattended runs (for example `codex exec`), pass `--refresh`, or both `--extensions` and `--security`, so no question is asked. `$cc-spex-init` always sets the declaration's `harness` to `codex`. The spex source is taken from `SPEX_SOURCE` when set, from `./spex` when you run it inside the cc-spex repository, and from the installed plugin otherwise. Start a new Codex session after init so the generated `$speckit-*` skills are discovered, then try `$speckit-spex-help`.
 
 To update later, run `codex plugin marketplace upgrade cc-spex` and run `$cc-spex-init --refresh` in your projects (or a plain `$cc-spex-init` to choose again).
 
@@ -405,7 +405,7 @@ specify extension enable spex-teams       # Re-enable an extension (until the ne
 Extension state is tracked in `.specify/extensions/.registry`. spex cannot see
 manual `specify extension` toggles, so they do not update `.specify/spex.json`.
 In a project with a declaration, the next refresh (setup without inputs,
-`$cc-spex-init`, or `/spex:init --refresh`) resets manually toggled spex
+`$cc-spex-init --refresh`, or `/spex:init --refresh`) resets manually toggled spex
 extensions to the declared selection and names each change. To change the
 selection for good, re-run setup with it:
 
