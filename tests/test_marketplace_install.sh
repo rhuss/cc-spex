@@ -157,7 +157,7 @@ fi
 
 # Verify it appears in the plugin list
 PLUGIN_LIST=$(claude plugin list 2>/dev/null)
-if echo "$PLUGIN_LIST" | grep -q "spex@"; then
+if echo "$PLUGIN_LIST" | grep -q "${PLUGIN_REF}$"; then
   pass "Plugin appears in list"
 else
   fail "Plugin not found in list"
@@ -170,7 +170,7 @@ echo ""
 echo "Version check:"
 
 EXPECTED_VERSION=$(jq -r '.plugins[] | select(.name == "spex") | .version' "$REPO_ROOT/.claude-plugin/marketplace.json" 2>/dev/null || echo "unknown")
-INSTALLED_VERSION=$(echo "$PLUGIN_LIST" | grep -A1 "spex@" | grep "Version:" | awk '{print $2}' || echo "unknown")
+INSTALLED_VERSION=$(echo "$PLUGIN_LIST" | grep -A1 "${PLUGIN_REF}$" | grep "Version:" | awk '{print $2}' | head -1 || echo "unknown")
 
 # Resolve plugin cache directory for the installed version
 PLUGIN_CACHE_BASE=$(find ~/.claude/plugins/cache -path "*spex/${INSTALLED_VERSION}" -type d 2>/dev/null | head -1)
