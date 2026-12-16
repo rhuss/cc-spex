@@ -325,7 +325,8 @@ Read the repository's commit guidance and consult
 changes since `$MERGE_BASE`, the spec when available, and the user or issue
 context to write an outcome-oriented subject. Add a short body only when it
 explains the reason, a constraint, or a consequence future readers need.
-Preserve applicable trailers.
+Preserve applicable trailers and include the `Assisted-By: 🤖 Claude Code`
+tagline on the squash commit.
 
 Use the repository's subject format. When it has no established convention, use
 a conventional commit subject. Choose the type from the delivered change, such

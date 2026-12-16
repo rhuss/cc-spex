@@ -199,7 +199,7 @@ fi
 
 If a spec-only PR was created earlier (titled `... [Spec]`), update its title to reflect the implementation phase using `gh pr edit`.
 
-- **Body**: Start with a link to REVIEWERS.md for full review context, then include the phase section.
+- **Body**: Open with the phase's use case or bug summary, then include the phase section; link to REVIEWERS.md after the opening as the body guidance below describes.
 
 Construct a full GitHub URL for REVIEWERS.md and read label config:
 
