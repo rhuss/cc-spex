@@ -7,13 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.4.0] - 2026-12-16
+
 ### Changed
 
-- **Codex `$cc-spex-init` asks like `/spex:init`.** A plain run now asks which quality and workflow extensions to enable and which security level to use (Safe, Autonomous, YOLO), in one message, and shows the stored selection when `.specify/spex.json` exists. An `--extensions` or `--security` option answers its question. `$cc-spex-init --refresh` (or `--update`) asks nothing and re-applies the stored selection, which is what every run did before.
+- **Codex `$cc-spex-init` asks like `/spex:init`.** A plain run now asks which quality and workflow extensions to enable and which security level to use (Safe, Autonomous, YOLO), in one message, and shows the stored selection when `.specify/spex.json` exists. An `--extensions` or `--security` option answers its question. When the stored selection is shown, `keep` reuses the extensions or security level of that group, and a reply that says nothing for an asked question never counts as "none" (only an explicit `none` empties a group). `$cc-spex-init --refresh` (or `--update`) asks nothing and re-applies the stored selection, which is what every run did before.
 
 - **Extensions declare spec-kit >= 1.0.0.** All seven spex extensions required `>=0.5.2` in `extension.yml`, below the 1.0.0 floor that `/spex:init` already enforces. The manifests now match it.
 
+- **taskstoissues points at the spec-kit github extension.** spec-kit 1.3.0 removed taskstoissues from core; the docs now reference `/speckit-github-taskstoissues` from the github extension.
+
 - Synced with Superpowers 7.0.2 (@22f0b46): adapted the brainstorming tuning into `brainstorm`. It asks a question only when the answer would change what gets built and nothing already answers it, and otherwise states its call as a proposal you can correct. It asks why you want something first (openly, with nothing to pick from), and once it knows, it sketches nameable choices with their trade-offs and a recommendation instead of asking a bare "which one?". It goes looking in the codebase on its own and says what it found, sketches things you will look at in text, never reopens what you already decided, and, when nothing is open, ends its first message with a short design for you to approve. Inbox seeds, related brainstorms, issue creation and next steps are still your choices (see `docs/sync-reports/sync-2026-11-30.md`).
+
+### Fixed
+
+- **detach and finish read archive config with the Homebrew yq** ([#70](https://github.com/rhuss/cc-spex/issues/70)). `yq_read` built `<key> // empty`, a jq-only expression that the Go yq (mikefarah, the Homebrew yq) rejects, and treated the failure as an unset value, so archive reported "No archive path configured" and finish and brainstorm used the same expression and silently skipped archiving. `yq_read` now reads the plain key and treats `null` as unset, prints a warning with yq's error when yq fails, compares `archive.auto_commit` case-insensitively (true/yes/on), and the command docs use `.archive.path | select(. != null)`, which works with both yq flavors.
 
 ## [6.3.0] - 2026-11-23
 
