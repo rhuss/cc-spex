@@ -57,6 +57,68 @@ def run_shared(script_name, args):
         return None
 
 
+def _in_linked_worktree(cwd: Path) -> bool:
+    """True when cwd belongs to a linked git worktree, not the main checkout.
+
+    Mirrors in_linked_worktree() from spex-worktree.sh: the worktree's own
+    git dir differs from the shared common dir. Returns False whenever git
+    cannot answer (not a repository, git missing), so the caller falls back
+    to the plain-clone advice.
+    """
+    def rev_parse(flag):
+        try:
+            result = subprocess.run(
+                ['git', '-C', str(cwd), 'rev-parse', flag],
+                capture_output=True, text=True, timeout=5,
+            )
+        except Exception:
+            return None
+        if result.returncode != 0:
+            return None
+        value = result.stdout.strip()
+        return (cwd / value).resolve() if value else None
+
+    git_dir = rev_parse('--git-dir')
+    common_dir = rev_parse('--git-common-dir')
+    if git_dir is None or common_dir is None:
+        return False
+    return git_dir != common_dir
+
+
+def detect_uninitialized_checkout(cwd: Path, plugin_root: Path) -> str:
+    """Return a <spex-warning> block when the checkout has a tracked
+    .specify/spex.json that declares extensions but no .specify/extensions.yml
+    (a worktree created outside spex, or a fresh clone before init), so spex
+    hooks, templates and the status line are inactive. Returns '' when the
+    checkout is healthy, undeclared, or unreadable (fail open)."""
+    spex_json = cwd / '.specify' / 'spex.json'
+    extensions_yml = cwd / '.specify' / 'extensions.yml'
+    if not spex_json.is_file() or extensions_yml.exists():
+        return ''
+    try:
+        declared = json.loads(spex_json.read_text()).get('extensions')
+    except Exception:
+        return ''
+    if not declared:
+        return ''
+    if _in_linked_worktree(cwd):
+        script = plugin_root / 'scripts' / 'spex-worktree.sh'
+        fix = (
+            'Run: speckit.spex-worktrees manage repair\n'
+            f'Or directly: sh {script} repair'
+        )
+    else:
+        fix = 'Run /spex:init instead.'
+    return (
+        '<spex-warning>\n'
+        'This checkout is not spex-initialized: .specify/spex.json declares '
+        'spex extensions but .specify/extensions.yml is missing, so spex '
+        'hooks, templates and the status line are inactive here.\n'
+        f'{fix}\n'
+        '</spex-warning>'
+    )
+
+
 def main():
     hook_input = read_hook_input()
 
@@ -71,9 +133,21 @@ def main():
     # Any prompt answers a paused ship pipeline: mark it running again.
     run_shared('resume-paused.sh', [str(cwd), str(plugin_root)])
 
+    # A checkout that declares extensions but lacks the gitignored setup is
+    # broken no matter which prompt runs (its own hooks cannot fire).
+    warning = detect_uninitialized_checkout(cwd, plugin_root)
+
     # For non-spex commands, clean up any stale marker and exit
     if not prompt.startswith('/spex:'):
         clear_marker(session_id)
+        if warning:
+            response = {
+                "hookSpecificOutput": {
+                    "hookEventName": "UserPromptSubmit",
+                    "additionalContext": warning
+                }
+            }
+            print(json.dumps(response))
         sys.exit(0)
 
     # Delegate command validation to shared shell function
@@ -156,6 +230,9 @@ A PreToolUse hook will BLOCK any other tool call until the Skill tool is invoked
 <spex-initialized>{str(spex_initialized).lower()}</spex-initialized>
 <spex-init-command>{init_script}{init_args}</spex-init-command>
 </spex-context>{enforcement}"""
+
+    if warning:
+        ctx = f"{warning}\n{ctx}"
 
     response = {
         "hookSpecificOutput": {

@@ -1,4 +1,4 @@
-.PHONY: validate install uninstall reinstall check-upstream test-hook test-install test-install-remote test-setup-profile test-codex-plugin test-apply-extensions test-permissions test-detach test-workflow-setup test-generated-trees test-walkthrough test-statusline test-flow-state test-ship-state test-adapt test-codex-progress test-worktree test-preserve-templates release migrate sync-scripts sync-scripts-check help
+.PHONY: validate install uninstall reinstall check-upstream test-hook test-context-hook test-install test-install-remote test-setup-profile test-codex-plugin test-apply-extensions test-permissions test-detach test-workflow-setup test-generated-trees test-walkthrough test-statusline test-flow-state test-ship-state test-adapt test-codex-progress test-worktree test-preserve-templates release migrate sync-scripts sync-scripts-check help
 
 MARKETPLACE := spex-plugin-development
 PLUGIN := spex@$(MARKETPLACE)
@@ -106,6 +106,9 @@ test-hook:
 	@echo "Testing context-hook.py..."
 	@echo '{"prompt":"/spex:init","session_id":"test","cwd":"/tmp","hook_event_name":"UserPromptSubmit"}' | \
 		python3 spex/scripts/hooks/context-hook.py
+
+test-context-hook:
+	python3 -m unittest tests/test_context_hook.py
 
 test-install:
 	@./tests/test_marketplace_install.sh --local
