@@ -9,13 +9,13 @@ spex_copy_tree() (
     MINGW*|MSYS*)
       case "$mode" in
         specify)
-          set -- --exclude='.git' --anchored \
+          set -- --exclude='.git' --anchored --no-wildcards-match-slash \
             --exclude='./.spex-state' --exclude='./.pr-triage-state.json' --exclude='./.*-state*'
           ;;
         claude) set -- --anchored --exclude='./worktrees' ;;
         merge|preserve)
           # Copy every file, including changes with identical sizes and mtimes.
-          cp -a -- "$src/." "$dst/"
+          cp -a --remove-destination -- "$src/." "$dst/"
           return $?
           ;;
         *) return 2 ;;

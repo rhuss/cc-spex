@@ -70,6 +70,21 @@ assert_eq "relocated runbook copied" "runbook body" "$(cat "$MAIN/specs/foo/.wal
 assert_eq "extra file in main kept" "keep me" "$(cat "$MAIN/specs/foo/local-only.md")"
 cleanup
 
+echo "=== Test: spec copy replaces a destination symlink and keeps its target ==="
+setup
+mkdir -p "$WT/specs/foo" "$MAIN/specs/foo"
+echo "new spec" > "$WT/specs/foo/spec.md"
+echo "outside specs" > "$MAIN/outside.md"
+if ln -s ../../outside.md "$MAIN/specs/foo/spec.md" 2>/dev/null && [ -L "$MAIN/specs/foo/spec.md" ]; then
+  OUT=$(DETACH_RC=0 "$PRESERVE" "$WT" "$MAIN" specs/foo)
+  assert_eq "link target content kept" "outside specs" "$(cat "$MAIN/outside.md")"
+  assert_eq "destination is now a regular spec" "no" "$([ -L "$MAIN/specs/foo/spec.md" ] && echo yes || echo no)"
+  assert_eq "updated spec copied" "new spec" "$(cat "$MAIN/specs/foo/spec.md")"
+else
+  echo "  SKIP: symlinks are unavailable"
+fi
+cleanup
+
 # ─── Test: detach disabled skips ───
 echo "=== Test: detach disabled ==="
 setup
