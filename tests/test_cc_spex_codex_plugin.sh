@@ -32,13 +32,14 @@ assert_eq() {
 }
 
 assert_contains() {
-  if printf '%s' "$3" | grep -qF -- "$2"; then pass "$1"; else
+  # A here-string avoids SIGPIPE from grep -q exiting early under pipefail.
+  if grep -qF -- "$2" <<<"$3"; then pass "$1"; else
     fail "$1 (missing '$2' in:"; printf '%s\n' "$3" | sed 's/^/      /'; echo "    )"
   fi
 }
 
 assert_not_contains() {
-  if printf '%s' "$3" | grep -qF -- "$2"; then fail "$1 (unexpected '$2')"; else pass "$1"; fi
+  if grep -qF -- "$2" <<<"$3"; then fail "$1 (unexpected '$2')"; else pass "$1"; fi
 }
 
 # --- Stubs ------------------------------------------------------------------
