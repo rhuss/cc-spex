@@ -125,7 +125,9 @@ spex EXTENSIONS (quality gates for spec-kit commands)
                         run /spex:init --refresh to register the new hook.
     /speckit-spex-worktrees-manage → list, finish, or cleanup worktrees
                         (prepare/finalize run as specify hooks, adopt moves
-                        an old-flow feature branch into a worktree)
+                        an old-flow feature branch into a worktree, repair
+                        copies the spex setup into a manually created one
+                        when the context hook warns it is missing)
                         Default location: .claude/worktrees/ (inside project)
                         Override: worktrees.base_path in worktree-config.yml
 
@@ -193,7 +195,9 @@ spex COMMANDS (helpers and configuration)
                                 --refresh|--update
                                 Asks about extensions and security (like /spex:init);
                                 --refresh or --update reuses .specify/spex.json
-  /speckit-spex-worktrees-manage  List active worktrees, finish, or cleanup merged ones
+  /speckit-spex-worktrees-manage  List active worktrees, finish, cleanup, or repair
+                                (repair copies the spex setup into a manually
+                                created worktree the context hook warned about)
   /speckit-spex-brainstorm    Rough idea into formal spec (interactive dialogue)
                                 Checks brainstorm/idea-inbox.md for review seeds
   /speckit-spex-ship          Autonomous full-cycle pipeline (brainstorm to completion)

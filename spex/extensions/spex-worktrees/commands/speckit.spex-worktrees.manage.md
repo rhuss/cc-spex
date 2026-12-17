@@ -1,7 +1,7 @@
 ---
 name: speckit.spex-worktrees.worktree
 description: Manage git worktrees for isolated feature development - create the worktree with the feature branch, list active worktrees, finish and cleanup
-argument-hint: "[list|prepare|finalize|adopt|ensure|finish|cleanup]"
+argument-hint: "[list|prepare|finalize|adopt|ensure|finish|cleanup|repair]"
 ---
 
 # Git Worktree Management for spex
@@ -15,12 +15,13 @@ It supports these actions:
 - **prepare**: Called by the `before_specify` hook (priority 1). Creates a worktree at the default branch's tip under a provisional name (`.pending-<short-name>-<random>`) and moves the session into it. The `git` extension's branch hook then creates the feature branch inside the worktree.
 - **finalize**: Called by the `after_specify` hook. Renames the provisional worktree directory after the branch, confirms `feature.json` and flow state, and keeps the session in the worktree. Falls back to **adopt** when prepare did not run.
 - **adopt** (alias: **create**): Legacy path. Moves a feature branch that is checked out in the main checkout into a new worktree.
+- **repair**: Copies the gitignored spex setup from the main checkout into this worktree when the context hook warned that it is missing. Refuses to overwrite an existing local setup.
 - **ensure**: Called by the `before_implement` hook. Verifies worktree isolation exists. If already in a worktree, proceeds silently. If not, offers **adopt**.
 - **list**: Shows all active feature worktrees with path, branch, and feature name, plus pending (provisional) worktrees.
 - **finish**: Merges the current worktree's branch into the default branch and removes the worktree. Use when implementation is complete.
 - **cleanup**: Detects worktrees whose branches are merged, and pending worktrees left behind by an interrupted specify, and offers removal.
 
-The **prepare**, **finalize** and **adopt** actions delegate to a script. Do not re-implement its steps inline:
+The **prepare**, **finalize**, **adopt** and **repair** actions delegate to a script. Do not re-implement its steps inline:
 
 ```bash
 WORKTREE_SCRIPT=".specify/extensions/spex-worktrees/scripts/spex-worktree.sh"
@@ -35,6 +36,7 @@ Determine the action from the argument, and when there is no argument, from who 
 - If invoked with argument `prepare`: the action is **prepare**. Execute immediately, no confirmation needed.
 - If invoked with argument `finalize`: the action is **finalize**. Execute immediately, no confirmation needed.
 - If invoked with argument `adopt` or `create` (`create` is kept as an alias): the action is **adopt**. Execute immediately, no confirmation needed.
+- If invoked with argument `repair`: the action is **repair**. Execute immediately, no confirmation needed.
 - If invoked with argument `ensure`: the action is **ensure**. See Action: Ensure below.
 - If invoked with argument `finish`: the action is **finish**.
 - If invoked with argument `cleanup`: the action is **cleanup**.
@@ -169,6 +171,20 @@ The script commits only the feature's spec directory to the feature branch (neve
 - **Exit code 1**: show the `ERROR:` lines and stop. Do not switch branches by hand.
 
 Do NOT write spex-detach exclude entries for the new worktree. Git's `.git/info/exclude` is shared across all worktrees via `git-common-dir`, so the worktree already sees exactly the stealth mode state of the main checkout. Stealth mode is toggled only through `/speckit-spex-detach-detach`.
+
+## Action: Repair
+
+User-invoked action for a worktree that spex did not prepare (for example one created with plain `git worktree add`). Run it from inside that worktree, typically right after the context hook warned that the checkout is not spex-initialized.
+
+```bash
+"$WORKTREE_SCRIPT" repair
+```
+
+The script refuses unless this is a linked worktree whose `.specify/spex.json` declares extensions and whose `.specify/extensions.yml` is missing, and the main checkout has the setup. It never writes the `spex-prepared` marker, never moves state files, and preserves this worktree's own `.specify/feature.json`.
+
+- **`WORKTREE_REPAIRED source=<abs>`**: tell the user the setup was copied from the main checkout and that a new session is needed for the status line to return.
+- **`WORKTREE_SKIPPED`**: nothing to do. Show the `WARNING:` line, which names the remedy (`/spex:init` when run in the main checkout or when no extension declaration exists).
+- **Exit code 1**: show the `ERROR:` lines and stop. The remedy is either fixing `.specify/spex.json` or running `/spex:init` in the main checkout first.
 
 ## Action: Ensure
 
