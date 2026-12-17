@@ -223,7 +223,7 @@ run_configured_statusline() {
   local cwd="${1:-$MAIN}" command
   command=$(settings_command)
   jq -cn --arg cwd "$cwd" '{workspace:{current_dir:$cwd},context_window:{used_percentage:42}}' \
-    | (cd "$cwd" && env -u SHIP_STATE_FILE -u CLAUDE_PROJECT_DIR bash -c "$command")
+    | (cd "$cwd" && env -u SHIP_STATE_FILE CLAUDE_PROJECT_DIR="$MAIN" bash -c "$command")
 }
 
 CHAIN_REL=".claude/.spex-previous-statusline"
@@ -280,6 +280,12 @@ for KIND in init setup; do
   git -C "$MAIN" init -q -b main
   mkdir -p "$MAIN/src"
   assert_contains "subdirectory still sees the idle project line" "PREV[--project] stdin-ok" "$(run_configured_statusline "$MAIN/src")"
+  rm "$MAIN/.claude/settings.json"
+  run_step "$KIND"
+  assert_contains "retired project command falls back to the user line" "PREV[--user] stdin-ok" "$(run_configured_statusline)"
+  rm "$WORKDIR/home/.claude/settings.json"
+  run_step "$KIND"
+  assert_not_contains "retired user line no longer appears" "PREV[" "$(run_configured_statusline)"
   cleanup
 
   echo "Test [$KIND]: user status line is restored under an existing Spex wrapper"
@@ -331,6 +337,33 @@ for KIND in init setup; do
     "$(cat "$MAIN/$CHAIN_REL" 2>/dev/null)"
   cleanup
 
+  echo "Test [$KIND]: custom wrapper with a quoted Spex path argument keeps working"
+  setup
+  make_prev "$WORKDIR/bin/prev.sh"
+  WRAPPER="bash $WORKDIR/bin/prev.sh '/example/spex-ship-statusline.sh'"
+  put_statusline "$MAIN/.claude/settings.json" "$WRAPPER" 0
+  run_step "$KIND"
+  assert_contains "inherited wrapper receives the final argument" "PREV[/example/spex-ship-statusline.sh] stdin-ok" "$(run_configured_statusline)"
+  put_statusline "$MAIN/.claude/settings.local.json" "$WRAPPER" 0
+  run_step "$KIND"
+  assert_contains "local wrapper is saved verbatim" "$WRAPPER" "$(cat "$MAIN/$CHAIN_REL")"
+  cleanup
+
+  echo "Test [$KIND]: a project settings directory that aliases user settings is left alone"
+  setup
+  MAIN="$WORKDIR/project"
+  mkdir "$MAIN"
+  put_statusline "$WORKDIR/home/.claude/settings.json" "echo user" 0
+  if ln -s "$WORKDIR/home/.claude" "$MAIN/.claude" 2>/dev/null && [ -L "$MAIN/.claude" ]; then
+    run_step "$KIND"
+    assert_contains "installer warns about the user settings alias" "resolves to user settings" "$(cat "$WORKDIR/step.err")"
+    assert_not_contains "user settings.local.json remains absent" "yes" "$([ -e "$WORKDIR/home/.claude/settings.local.json" ] && echo yes || echo no)"
+    assert_not_contains "user inherited chain remains absent" "yes" "$([ -e "$WORKDIR/home/.claude/.spex-inherited-statusline" ] && echo yes || echo no)"
+  else
+    echo "  SKIP: directory symlinks are unavailable"
+  fi
+  cleanup
+
   echo "Test [$KIND]: when the old command cannot be saved, the old status line is left alone"
   setup
   mkdir -p "$MAIN/.claude"
@@ -345,6 +378,17 @@ for KIND in init setup; do
   assert_contains "settings.local.json is untouched" "$SETTINGS_BEFORE" "$(cat "$MAIN/.claude/settings.local.json")"
   cleanup
 done
+
+echo "Test: chain fallback stays with the launch project when the session checkout changes"
+setup
+git -C "$WT1" init -q
+mkdir -p "$WT1/src" "$WT1/.claude"
+printf 'echo launch-line\n' > "$MAIN/$CHAIN_REL"
+printf 'echo checkout-line\n' > "$WT1/$CHAIN_REL"
+OUT=$(run_statusline "$WT1/src" "$MAIN")
+assert_contains "launch project line displays" "launch-line" "$OUT"
+assert_not_contains "session checkout root does not replace it" "checkout-line" "$OUT"
+cleanup
 
 echo "Test: the configured status line displays when stale flow state is cleared"
 setup

@@ -50,12 +50,13 @@ fi
 
 # Chain to previous statusline if configured
 CHAIN_FILE=""
-for candidate in ".claude/.spex-previous-statusline" "$SESSION_ROOT/.claude/.spex-previous-statusline" \
-                 "${CLAUDE_PROJECT_DIR:-.}/.claude/.spex-previous-statusline"; do
-  if [ -f "$candidate" ]; then
-    CHAIN_FILE="$candidate"
-    break
-  fi
+for settings_dir in ".claude" "${CLAUDE_PROJECT_DIR:-.}/.claude"; do
+  for candidate in "$settings_dir/.spex-previous-statusline" "$settings_dir/.spex-inherited-statusline"; do
+    if [ -f "$candidate" ] && [ -s "$candidate" ]; then
+      CHAIN_FILE="$candidate"
+      break 2
+    fi
+  done
 done
 
 # Run the previous status line: a file path (possibly with spaces) runs directly, as before;
