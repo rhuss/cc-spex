@@ -867,6 +867,24 @@ else
   assert_eq "nested tracked settings bytes kept" "$BEFORE" "$(sum "$PROJ/.claude/settings.local.json")"
   assert_contains "warning" "is tracked by git; permissions not applied" "$ERR"
 
+  echo "Test: apply refuses settings tracked by an enclosing Git work tree"
+  make_git_project ".claude/"
+  put .claude/settings.local.json '{"permissions":{"allow":["Read(docs/**)"]}}'
+  git -C "$PROJ" add -f .claude/settings.local.json
+  git -C "$PROJ/.claude" init -q
+  put .claude/.gitignore "settings.local.json"
+  git -C "$PROJ/.claude" check-ignore -q -- settings.local.json
+  BEFORE=$(sum "$PROJ/.claude/settings.local.json")
+  run_perms apply Skill
+  assert_eq "exit code 0" "0" "$RC"
+  assert_eq "outer-tracked settings bytes kept" "$BEFORE" "$(sum "$PROJ/.claude/settings.local.json")"
+  assert_contains "warning names the enclosing checkout" "is tracked by git in the enclosing work tree $PROJ" "$ERR"
+  assert_not_contains "no configured line" "Permissions configured" "$ERR"
+  git -C "$PROJ" rm -q --cached -- .claude/settings.local.json
+  run_perms apply Skill
+  assert_eq "ignored nested settings can be configured once untracked" '["Read(docs/**)","Skill"]' "$(allow .claude/settings.local.json)"
+  assert_not_contains "no warning after untracking" "WARNING" "$ERR"
+
   echo "Test: apply can create the ignored .claude directory and settings file"
   make_git_project ".claude/settings.local.json"
   rmdir "$PROJ/.claude"

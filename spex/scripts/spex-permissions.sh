@@ -431,9 +431,8 @@ no_git_marker() {
   done
 }
 
-# apply_target_is_personal <canonical-path>: refuse shared files and check the
-# work tree that owns the resolved destination. Use a subshell so the caller's
-# Git environment and shell variables stay intact.
+# apply_target_is_personal <canonical-path>: check the owning work tree and
+# any enclosing indexes. Use a subshell to keep the caller's environment intact.
 apply_target_is_personal() (
   _rel="$APPLY_FILE"
   _file=$1
@@ -454,24 +453,49 @@ apply_target_is_personal() (
     _dir=$(dirname "$_dir")
   fi
   unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_CEILING_DIRECTORIES
-  if ! _inside=$(LC_ALL=C git -C "$_dir" rev-parse --is-inside-work-tree 2>&1); then
-    case "$_inside" in
+  _git_warning="$_rel could not be verified by Git; permissions not applied (check Git access to the destination)"
+  if ! _top=$(LC_ALL=C git -C "$_dir" rev-parse --show-toplevel 2>&1); then
+    case "$_top" in
       "fatal: not a git repository"*) no_git_marker "$_dir" && return 0 ;;
     esac
-    _inside=
+    warn "$_git_warning"
+    return 1
   fi
-  if [ "$_inside" != true ] || ! _tracked=$(git -C "$_dir" ls-files -- "$_path" 2>/dev/null); then
-    warn "$_rel could not be verified by Git; permissions not applied (check Git access to the destination)"
+  if ! _tracked=$(git -C "$_dir" ls-files -- "$_path" 2>/dev/null); then
+    warn "$_git_warning"
     return 1
   fi
   if [ -n "$_tracked" ]; then
     warn "$_rel is tracked by git; permissions not applied (untrack it in the repository that owns it)"
     return 1
   fi
+
+  # A nested checkout does not remove any entries already in a parent index.
+  # Inspect each enclosing checkout from its own root using a literal path.
+  _probe="$_dir"
+  while :; do
+    if { [ -e "$_probe/.git" ] || [ -L "$_probe/.git" ]; } && ! [ "$_probe" -ef "$_top" ]; then
+      _enclosing_path="${_file#"${_probe%/}"/}"
+      if ! _enclosing_root=$(git -C "$_probe" rev-parse --show-toplevel 2>/dev/null) ||
+         ! [ "$_probe" -ef "$_enclosing_root" ] ||
+         ! _tracked=$(git --literal-pathspecs -C "$_probe" ls-files -- "$_enclosing_path" 2>/dev/null); then
+        warn "$_git_warning"
+        return 1
+      fi
+      if [ -n "$_tracked" ]; then
+        warn "$_rel is tracked by git in the enclosing work tree $_probe; permissions not applied"
+        return 1
+      fi
+    fi
+    [ "$_probe" != / ] || break
+    _probe="${_probe%/*}"
+    _probe="${_probe:-/}"
+  done
+
   git -C "$_dir" check-ignore -q -- "$_path" 2>/dev/null && return 0
   case "$?" in
     1) warn "$_rel is not ignored by git; permissions not applied (add it to .gitignore first)" ;;
-    *) warn "$_rel could not be verified by Git; permissions not applied (check Git access to the destination)" ;;
+    *) warn "$_git_warning" ;;
   esac
   return 1
 )
