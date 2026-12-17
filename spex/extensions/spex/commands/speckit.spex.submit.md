@@ -53,23 +53,28 @@ fi
 
 ## Prerequisites
 
-### Verify `gh` CLI
-
 ```bash
-if ! command -v gh >/dev/null 2>&1; then
-  echo "ERROR: The gh CLI is required for PR operations. Install it from https://cli.github.com/"
-  # STOP
+FORGE=".specify/extensions/spex/scripts/spex-forge.sh"
+FORGE_CONTEXT=$("$FORGE" context) || exit 1
+PROVIDER=$(jq -r '.provider' <<<"$FORGE_CONTEXT")
+REMOTE=$(jq -r '.push_remote' <<<"$FORGE_CONTEXT")
+TARGET_REMOTE=$(jq -r '.remote' <<<"$FORGE_CONTEXT")
+DEFAULT_BRANCH=$(jq -r '.default_branch' <<<"$FORGE_CONTEXT")
+CURRENT_BRANCH=$(jq -r '.branch' <<<"$FORGE_CONTEXT")
+COLLAB_CONFIG=".specify/extensions/spex-collab/collab-config.yml"
+PR_BASE=$(yq -r '.pr_base_branch // ""' "$COLLAB_CONFIG" 2>/dev/null || true)
+PR_BASE=${PR_BASE:-$DEFAULT_BRANCH}
+if [ -z "$CURRENT_BRANCH" ] || [ "$CURRENT_BRANCH" = "$DEFAULT_BRANCH" ]; then
+  echo "Switch to a feature branch before submitting."
+  exit 1
 fi
-```
-
-### Verify not on default branch
-
-```bash
-DEFAULT_BRANCH=$(git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's@^refs/remotes/origin/@@' || echo "main")
-CURRENT_BRANCH=$(git branch --show-current)
-if [ "$CURRENT_BRANCH" = "$DEFAULT_BRANCH" ]; then
-  echo "ERROR: Cannot submit from the default branch. Switch to a feature branch first."
-  # STOP
+if [ -z "$PR_BASE" ]; then
+  echo "Could not detect the default branch. Set pr_base_branch in collab-config.yml."
+  exit 1
+fi
+if [ "$WATCH_MODE" = true ] && [ "$PROVIDER" != "github" ]; then
+  echo "Watch mode is available for GitHub PRs. Continuing with submit."
+  WATCH_MODE=false
 fi
 ```
 
@@ -193,23 +198,16 @@ fi
 
 ## Phase 3: Context Detection
 
-Detect the current environment by running the context detection script:
+Find any open review request for the current branch. Skip the lookup when
+detach mode will publish a separate clean branch.
 
 ```bash
-FINISH_CONTEXT=".specify/extensions/spex/scripts/spex-finish-context.sh"
-CTX=$("$FINISH_CONTEXT")
+if [ "$DETACH_ENABLED" != true ]; then
+  EXISTING_PR=$("$FORGE" find --head "$CURRENT_BRANCH" --base "$PR_BASE") || exit 1
+  EXISTING_PR_NUMBER=$(jq -r '.number // empty' <<<"$EXISTING_PR")
+  EXISTING_PR_URL=$(jq -r '.url // empty' <<<"$EXISTING_PR")
+fi
 ```
-
-Parse the JSON output to extract context variables:
-
-- `IN_WORKTREE`: boolean, whether the current directory is a git worktree
-- `CURRENT_BRANCH`: the current branch name
-- `DEFAULT_BRANCH`: the default branch (main/master)
-- `MAIN_WORKTREE`: path to the main worktree (only set when `IN_WORKTREE` is true)
-- `EXISTING_PR_NUMBER`: PR number if one exists for this branch (empty if none)
-- `EXISTING_PR_URL`: PR URL if one exists
-
-**If already on the default branch:** Report "You are already on the default branch; nothing to submit." STOP.
 
 ## Phase 4: PR Action
 
@@ -220,24 +218,20 @@ Determine the PR action based on context:
 Only available when `DETACH_ENABLED` is true.
 
 ```bash
-REMOTE=$(git remote | grep -x upstream 2>/dev/null || echo origin)
-git push -u "$REMOTE" "$DETACH_PR_BRANCH"
-
 FEATURE_BRANCH=$(git branch --show-current)
 SPEC_DIR="specs/${FEATURE_BRANCH}"
 FEATURE_NAME=$(head -1 "$SPEC_DIR/spec.md" 2>/dev/null | sed 's/^# Feature Specification: //' || echo "$FEATURE_BRANCH")
 
-# Determine target repo for PR
-REPO_FLAG=""
-if git remote | grep -qx upstream 2>/dev/null; then
-  UPSTREAM_REPO=$(git remote get-url upstream 2>/dev/null | sed 's|.*github\.com[:/]||; s|\.git$||')
-  [ -n "$UPSTREAM_REPO" ] && REPO_FLAG="--repo $UPSTREAM_REPO"
+COLLAB_CONFIG=".specify/extensions/spex-collab/collab-config.yml"
+LABELS_ENABLED=$(yq -r '.labels.enabled' "$COLLAB_CONFIG" 2>/dev/null || true)
+LABEL_ARGS=()
+if [ "$LABELS_ENABLED" != "false" ]; then
+  IMPL_LABEL=$(yq -r '.labels.implement // "spex/implement"' "$COLLAB_CONFIG" 2>/dev/null || echo "spex/implement")
+  LABEL_ARGS+=(--label "$IMPL_LABEL")
 fi
 
-gh pr create ${REPO_FLAG} \
-  --head "$DETACH_PR_BRANCH" \
-  --title "$FEATURE_NAME" \
-  --body "$(cat <<PREOF
+PR_BODY=$(mktemp) || exit 1
+cat > "$PR_BODY" <<PR_BODY_EOF
 ## Summary
 
 $FEATURE_NAME
@@ -245,30 +239,30 @@ $FEATURE_NAME
 > Spec artifacts are preserved on the \`$FEATURE_BRANCH\` feature branch.
 
 Assisted-By: 🤖 Claude Code
-PREOF
-)"
+PR_BODY_EOF
+PR_RESULT=$("$FORGE" publish --head "$DETACH_PR_BRANCH" --base "$PR_BASE" --title "$FEATURE_NAME" --body-file "$PR_BODY" "${LABEL_ARGS[@]}")
+PR_STATUS=$?
+rm -f -- "$PR_BODY"
+if [ "$PR_STATUS" -ne 0 ]; then
+  # Report the error and stop this workflow.
+  exit "$PR_STATUS"
+fi
+PR_URL=$(jq -r '.url // empty' <<<"$PR_RESULT")
+ACTION_TAKEN=$(jq -r 'if .action == "manual" then "push" else "pr" end' <<<"$PR_RESULT")
+PR_NUMBER=$(jq -r '.number // empty' <<<"$PR_RESULT")
 ```
 
-After PR creation:
-```bash
-ACTION_TAKEN="pr"
-PR_URL=$(gh pr view "$DETACH_PR_BRANCH" --json url -q '.url' 2>/dev/null || true)
-PR_NUMBER=$(gh pr view "$DETACH_PR_BRANCH" --json number -q '.number' 2>/dev/null || true)
-```
+If the result has a URL, report it. If its action is `manual`, report the
+pushed branch, target base, and suggested title and body for manual review.
 
-Report:
-```
-Created PR from clean branch $DETACH_PR_BRANCH: <PR_URL>
-Spec artifacts preserved on feature branch $FEATURE_BRANCH.
-```
+Report that spec artifacts were preserved on the feature branch.
 
 ### Option B1: Push to Existing PR
 
 When `EXISTING_PR_NUMBER` is set and `DETACH_ENABLED` is false:
 
 ```bash
-REMOTE=$(git remote | grep -x upstream 2>/dev/null || echo origin)
-git push "$REMOTE" "$CURRENT_BRANCH"
+git push -- "$REMOTE" "refs/heads/$CURRENT_BRANCH:refs/heads/$CURRENT_BRANCH" || exit 1
 ACTION_TAKEN="pr"
 PR_NUMBER="$EXISTING_PR_NUMBER"
 PR_URL="$EXISTING_PR_URL"
@@ -284,36 +278,31 @@ Pushed to PR #<number>: <EXISTING_PR_URL>
 When no existing PR and `DETACH_ENABLED` is false:
 
 ```bash
-REMOTE=$(git remote | grep -x upstream 2>/dev/null || echo origin)
-BRANCH=$(git branch --show-current)
+BRANCH=$CURRENT_BRANCH
 SPEC_DIR="specs/${BRANCH}"
 FEATURE_NAME=$(head -1 "$SPEC_DIR/spec.md" | sed 's/^# Feature Specification: //')
 
-# When working in a fork, target PRs against the upstream repository
-REPO_FLAG=""
-if git remote | grep -qx upstream 2>/dev/null; then
-  UPSTREAM_REPO=$(git remote get-url upstream 2>/dev/null | sed 's|.*github\.com[:/]||; s|\.git$||')
-  [ -n "$UPSTREAM_REPO" ] && REPO_FLAG="--repo $UPSTREAM_REPO"
-fi
-
-REVIEWERS_REL="$SPEC_DIR/REVIEWERS.md"
+REVIEWERS_PATH="$SPEC_DIR/REVIEWERS.md"
 REVIEWERS_LINK=""
-if [ -f "$REVIEWERS_REL" ]; then
-  REMOTE_URL=$(git remote get-url "$REMOTE" 2>/dev/null | sed 's/\.git$//' | sed 's|git@github.com:|https://github.com/|')
-  REVIEWERS_URL="${REMOTE_URL}/blob/${BRANCH}/${REVIEWERS_REL}"
-  REVIEWERS_LINK="> **[Review Guide](${REVIEWERS_URL})** for full context: motivation, key decisions, and scope boundaries."
+if [ -f "$REVIEWERS_PATH" ]; then
+  REVIEWERS_URL=$("$FORGE" link --head "$BRANCH" "$REVIEWERS_PATH") || exit 1
+  if [ -n "$REVIEWERS_URL" ]; then
+    REVIEWERS_LINK="> **[Review Guide](${REVIEWERS_URL})** for full review context."
+  else
+    REVIEWERS_LINK="> See ${REVIEWERS_PATH} for full review context."
+  fi
 fi
 
 COLLAB_CONFIG=".specify/extensions/spex-collab/collab-config.yml"
-LABELS_ENABLED=$(yq -r '.labels.enabled // true' "$COLLAB_CONFIG" 2>/dev/null || echo "true")
-IMPL_LABEL=$(yq -r '.labels.implement // "spex/implement"' "$COLLAB_CONFIG" 2>/dev/null || echo "spex/implement")
-LABEL_FLAG=""
-if [ "$LABELS_ENABLED" = "true" ]; then
-  LABEL_FLAG="--label ${IMPL_LABEL}"
+LABELS_ENABLED=$(yq -r '.labels.enabled' "$COLLAB_CONFIG" 2>/dev/null || true)
+LABEL_ARGS=()
+if [ "$LABELS_ENABLED" != "false" ]; then
+  IMPL_LABEL=$(yq -r '.labels.implement // "spex/implement"' "$COLLAB_CONFIG" 2>/dev/null || echo "spex/implement")
+  LABEL_ARGS+=(--label "$IMPL_LABEL")
 fi
 
 # Exclude brainstorm files from the PR branch.
-BRAINSTORM_FILES=$(git diff "$DEFAULT_BRANCH"..."$BRANCH" --name-only | grep '^brainstorm/' || true)
+BRAINSTORM_FILES=$(git diff "refs/remotes/$TARGET_REMOTE/$PR_BASE"..."$BRANCH" --name-only | grep '^brainstorm/' || true)
 if [ -n "$BRAINSTORM_FILES" ]; then
   git reset HEAD -- brainstorm/ >/dev/null 2>&1 || true
   git checkout -- brainstorm/ >/dev/null 2>&1 || true
@@ -324,11 +313,8 @@ Assisted-By: 🤖 Claude Code"
   fi
 fi
 
-git push -u "$REMOTE" "$BRANCH"
-
-gh pr create ${REPO_FLAG} \
-  --title "$FEATURE_NAME [Spec + Impl]" ${LABEL_FLAG} \
-  --body "$(cat <<PREOF
+PR_BODY=$(mktemp) || exit 1
+cat > "$PR_BODY" <<PR_BODY_EOF
 $REVIEWERS_LINK
 
 ## Summary
@@ -342,25 +328,21 @@ Implementation of $FEATURE_NAME.
 - Tasks: \`$SPEC_DIR/tasks.md\`
 
 Assisted-By: 🤖 Claude Code
-PREOF
-)"
+PR_BODY_EOF
+PR_RESULT=$("$FORGE" publish --head "$BRANCH" --base "$PR_BASE" --title "$FEATURE_NAME [Spec + Impl]" --body-file "$PR_BODY" "${LABEL_ARGS[@]}")
+PR_STATUS=$?
+rm -f -- "$PR_BODY"
+if [ "$PR_STATUS" -ne 0 ]; then
+  # Report the error and stop this workflow.
+  exit "$PR_STATUS"
+fi
+PR_URL=$(jq -r '.url // empty' <<<"$PR_RESULT")
+ACTION_TAKEN=$(jq -r 'if .action == "manual" then "push" else "pr" end' <<<"$PR_RESULT")
+PR_NUMBER=$(jq -r '.number // empty' <<<"$PR_RESULT")
 ```
 
-If the label doesn't exist in the repo, `gh pr create --label` will fail. In that case, retry without the label and warn:
-```
-Warning: Label "${IMPL_LABEL}" not found in this repo. PR created without label.
-To create it: gh label create "${IMPL_LABEL}" --color 0e8a16 --description "Implementation PR"
-Or disable labels: set labels.enabled to false in .specify/extensions/spex-collab/collab-config.yml
-```
-
-After PR creation, capture the PR number and URL:
-```bash
-ACTION_TAKEN="pr"
-PR_URL=$(gh pr view "$BRANCH" --json url -q '.url' 2>/dev/null || true)
-PR_NUMBER=$(gh pr view "$BRANCH" --json number -q '.number' 2>/dev/null || true)
-```
-
-Report the PR URL.
+If the result has a URL, report it. If its action is `manual`, report the
+pushed branch, target base, and suggested title and body for manual review.
 
 ## Post-Execution Hooks
 
@@ -416,7 +398,7 @@ If in a worktree, also report: "Run `/speckit-spex-finish` after the PR is revie
 
 ## Phase 5: Watch Mode (Post-PR Monitoring Loop)
 
-This phase only executes when `WATCH_MODE` is true and a PR was created or pushed to.
+This phase only executes when `WATCH_MODE` is true and a GitHub PR was created or pushed to.
 
 ### Watch Mode Guard
 
@@ -445,7 +427,7 @@ SHIP_STATE=".specify/extensions/spex/scripts/spex-ship-state.sh"
   --interval "$WATCH_INTERVAL"
 ```
 
-Where `PR_NUMBER` is set during Option B1 (`EXISTING_PR_NUMBER`) or Option B2 (extracted from `gh pr create` output), and `PR_URL` is the corresponding URL.
+Where `PR_NUMBER` is set during Option B1 (`EXISTING_PR_NUMBER`) or Option B2 (from the forge result), and `PR_URL` is the corresponding URL.
 
 ### Step 2: Initial CI Wait
 

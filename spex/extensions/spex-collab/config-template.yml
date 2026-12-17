@@ -1,7 +1,8 @@
-pr_base_branch: "main"
+# Set a branch to override the target remote default.
+pr_base_branch: null
 auto_generate_reviewers: true
 
-# GitHub PR labels applied automatically during PR creation.
+# Forge labels applied automatically during PR creation.
 # Set enabled to false to skip labeling entirely (e.g., if the repo
 # doesn't have these labels and you can't create them).
 # Label names are configurable; the defaults use a "spex/" prefix.

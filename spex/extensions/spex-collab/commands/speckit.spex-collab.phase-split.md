@@ -280,13 +280,12 @@ If user selects "Single phase":
 Store the confirmed plan in `.specify/.spex-state` under the `collab` namespace:
 
 ```bash
-# Read pr_base_branch from extension config if available
-PR_BASE="main"
-if [ -f ".specify/extensions/spex-collab/collab-config.yml" ]; then
-  CONFIGURED_BASE=$(yq -r '.pr_base_branch // "main"' .specify/extensions/spex-collab/collab-config.yml 2>/dev/null)
-  if [ -n "$CONFIGURED_BASE" ] && [ "$CONFIGURED_BASE" != "null" ]; then
-    PR_BASE="$CONFIGURED_BASE"
-  fi
+FORGE=".specify/extensions/spex/scripts/spex-forge.sh"
+COLLAB_CONFIG=".specify/extensions/spex-collab/collab-config.yml"
+PR_BASE=$(yq -r '.pr_base_branch // ""' "$COLLAB_CONFIG" 2>/dev/null || true)
+if [ -z "$PR_BASE" ]; then
+  FORGE_CONTEXT=$("$FORGE" context) || exit 1
+  PR_BASE=$(jq -r '.default_branch' <<<"$FORGE_CONTEXT")
 fi
 ```
 
@@ -294,7 +293,7 @@ Update `.spex-state` with the phase plan using jq. The `collab` object contains:
 - `phase_plan`: array of objects with `phase` (int), `name` (string), `tasks` (string array)
 - `completed_phases`: empty array (or preserved from existing state)
 - `current_phase`: null
-- `pr_base_branch`: from config or "main"
+- `pr_base_branch`: from config or the target remote default
 
 ```bash
 # Example jq update (adapt phase_plan array to actual confirmed phases)

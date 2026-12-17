@@ -43,7 +43,12 @@ Load the phase plan and completion state from `.specify/.spex-state`:
 ```bash
 PHASE_PLAN=$(jq -r '.collab.phase_plan // empty' .specify/.spex-state 2>/dev/null)
 COMPLETED=$(jq -r '.collab.completed_phases // []' .specify/.spex-state 2>/dev/null)
-PR_BASE=$(jq -r '.collab.pr_base_branch // "main"' .specify/.spex-state 2>/dev/null)
+FORGE=".specify/extensions/spex/scripts/spex-forge.sh"
+FORGE_CONTEXT=$("$FORGE" context) || exit 1
+PROVIDER=$(jq -r '.provider' <<<"$FORGE_CONTEXT")
+TARGET_REMOTE=$(jq -r '.remote' <<<"$FORGE_CONTEXT")
+PR_BASE=$(jq -r '.collab.pr_base_branch // empty' .specify/.spex-state 2>/dev/null)
+PR_BASE=${PR_BASE:-$(jq -r '.default_branch' <<<"$FORGE_CONTEXT")}
 ```
 
 If no phase plan exists (`collab.phase_plan` is empty or missing):
@@ -119,7 +124,7 @@ After the code review gate passes, update REVIEWERS.md with a code-specific phas
 
 1. **What Changed**: Run `git diff --stat` against the PR base branch to get a summary of changed files:
    ```bash
-   git diff --stat "${PR_BASE}..HEAD" 2>/dev/null
+   git diff --stat "refs/remotes/$TARGET_REMOTE/$PR_BASE..HEAD" 2>/dev/null
    ```
 
 2. **Spec Compliance**: Extract findings from REVIEW-CODE.md (compliance score, deviations, covered requirements)
@@ -173,14 +178,6 @@ If REVIEWERS.md does not exist:
 
 ## Offer PR Creation
 
-Check if `gh` CLI is available:
-
-```bash
-command -v gh >/dev/null 2>&1
-```
-
-### If gh is available
-
 Construct PR details:
 
 **Title format**: `[Feature Name] [Spec + Impl (N/T)]` where N is the current phase and T is the total number of phases.
@@ -197,85 +194,66 @@ else
 fi
 ```
 
-If a spec-only PR was created earlier (titled `... [Spec]`), update its title to reflect the implementation phase using `gh pr edit`.
-
-- **Body**: Start with a link to REVIEWERS.md for full review context, then include the phase section.
-
-Construct a full GitHub URL for REVIEWERS.md and read label config:
+The same open review request is updated when implementation follows a spec-only PR.
+Start the body with the review guide, then include What Changed, Spec Compliance, Focus Areas, and AI Assumptions.
 
 ```bash
 BRANCH=$(git branch --show-current)
-REVIEWERS_REL="${FEATURE_DIR#$(git rev-parse --show-toplevel)/}/REVIEWERS.md"
-REMOTE=$(git remote | grep -x upstream 2>/dev/null || echo origin)
-REMOTE_URL=$(git remote get-url "$REMOTE" 2>/dev/null | sed 's/\.git$//' | sed 's|git@github.com:|https://github.com/|')
-
-# When working in a fork, target PRs against the upstream repository
-REPO_FLAG=""
-if git remote | grep -qx upstream 2>/dev/null; then
-  UPSTREAM_REPO=$(git remote get-url upstream 2>/dev/null | sed 's|.*github\.com[:/]||; s|\.git$||')
-  [ -n "$UPSTREAM_REPO" ] && REPO_FLAG="--repo $UPSTREAM_REPO"
+REVIEWERS_PATH="$FEATURE_DIR/REVIEWERS.md"
+REVIEWERS_URL=$("$FORGE" link --head "$BRANCH" "$REVIEWERS_PATH") || exit 1
+if [ -n "$REVIEWERS_URL" ]; then
+  REVIEWERS_LINK="> **[Review Guide](${REVIEWERS_URL})** for full review context."
+else
+  REVIEWERS_LINK="> See ${REVIEWERS_PATH} for full review context."
 fi
-REVIEWERS_URL="${REMOTE_URL}/blob/${BRANCH}/${REVIEWERS_REL}"
 
-# Read label config
 COLLAB_CONFIG=".specify/extensions/spex-collab/collab-config.yml"
-LABELS_ENABLED=$(yq -r '.labels.enabled // true' "$COLLAB_CONFIG" 2>/dev/null || echo "true")
-SPEC_LABEL=$(yq -r '.labels.spec // "spex/spec"' "$COLLAB_CONFIG" 2>/dev/null || echo "spex/spec")
-SPEC_APPROVED_LABEL=$(yq -r '.labels.spec_approved // "spex/spec-approved"' "$COLLAB_CONFIG" 2>/dev/null || echo "spex/spec-approved")
-IMPL_LABEL=$(yq -r '.labels.implement // "spex/implement"' "$COLLAB_CONFIG" 2>/dev/null || echo "spex/implement")
-LABEL_FLAG=""
-if [ "$LABELS_ENABLED" = "true" ]; then
-  LABEL_FLAG="--label ${IMPL_LABEL}"
+LABELS_ENABLED=$(yq -r '.labels.enabled' "$COLLAB_CONFIG" 2>/dev/null || true)
+LABEL_ARGS=()
+if [ "$LABELS_ENABLED" != "false" ]; then
+  IMPL_LABEL=$(yq -r '.labels.implement // "spex/implement"' "$COLLAB_CONFIG" 2>/dev/null || echo "spex/implement")
+  LABEL_ARGS+=(--label "$IMPL_LABEL")
+  SPEC_LABEL=$(yq -r '.labels.spec // "spex/spec"' "$COLLAB_CONFIG" 2>/dev/null || echo "spex/spec")
+  SPEC_APPROVED_LABEL=$(yq -r '.labels.spec_approved // "spex/spec-approved"' "$COLLAB_CONFIG" 2>/dev/null || echo "spex/spec-approved")
+  LABEL_ARGS+=(--replace-label "$SPEC_LABEL" "$SPEC_APPROVED_LABEL")
 fi
 ```
-
-The PR body MUST begin with:
-```
-> **[Review Guide](REVIEWERS_URL)** for full context: motivation, key decisions, and scope boundaries.
-```
-
-Followed by the phase section content (What Changed, Spec Compliance, Focus Areas, AI Assumptions).
 
 {harness:interactive-choice}:
 
 **Question**: "Phase [N] is ready. What would you like to do?"
 **Options**:
-- "Create PR" - create PR via gh and pause
+- "Create PR" - push the branch, open or update the review request, and pause
 - "Skip PR, continue to next phase" - mark complete, proceed
 - "Pause here" - mark current phase, stop for manual action
 
 **If "Create PR"**:
 
+Ensure the changes for this phase, including the updated `REVIEWERS.md`, are committed before publishing.
+
 ```bash
-gh pr create ${REPO_FLAG} --base "${PR_BASE}" --title "$PR_TITLE" ${LABEL_FLAG} --body "$(cat <<PR_BODY
-> **[Review Guide](${REVIEWERS_URL})** for full context: motivation, key decisions, and scope boundaries.
+PR_BODY=$(mktemp) || exit 1
+cat > "$PR_BODY" <<PR_BODY_EOF
+$REVIEWERS_LINK
 
 [PR body content from REVIEWERS.md phase section]
-PR_BODY
-)"
+PR_BODY_EOF
+PR_RESULT=$("$FORGE" publish --head "$BRANCH" --base "$PR_BASE" --title "$PR_TITLE" --update --body-file "$PR_BODY" "${LABEL_ARGS[@]}")
+PR_STATUS=$?
+rm -f -- "$PR_BODY"
+if [ "$PR_STATUS" -ne 0 ]; then
+  # Report the error and stop this workflow.
+  exit "$PR_STATUS"
+fi
+PR_URL=$(jq -r '.url // empty' <<<"$PR_RESULT")
 ```
 
-If the label doesn't exist in the repo, `gh pr create --label` will fail. In that case, retry without the label and warn:
-```
-Warning: Label "${IMPL_LABEL}" not found in this repo. PR created without label.
-To create it: gh label create "${IMPL_LABEL}" --color 0e8a16 --description "Implementation PR"
-Or disable labels: set labels.enabled to false in .specify/extensions/spex-collab/collab-config.yml
-```
+If the result has a URL, report it. If its action is `manual`, report the
+pushed branch, target base, and suggested title and body for manual review.
 
-After PR creation:
-- Capture the PR URL from gh output
-- If labels are enabled, update labels on the PR to reflect the implementation phase:
-  ```bash
-  # If an existing PR has spex/spec, transition labels
-  PR_NUM=$(gh pr view --json number --jq .number 2>/dev/null)
-  if [ -n "$PR_NUM" ] && [ "$LABELS_ENABLED" = "true" ]; then
-    gh pr edit "$PR_NUM" --remove-label "$SPEC_LABEL" --add-label "$SPEC_APPROVED_LABEL","$IMPL_LABEL" 2>/dev/null || true
-  fi
-  ```
-- Mark the phase as completed (see below)
-- Output: "PR created: [URL]"
-- Output: "Phase [N] complete. After the PR is merged, invoke `/speckit.spex-collab.phase-manager` to continue with Phase [N+1]."
-- Stop execution (pause for user to handle the PR)
+After publication, mark the phase completed (see below). Pause for review
+and tell the user to invoke `/speckit.spex-collab.phase-manager` after merging
+to continue to Phase [N+1].
 
 **If "Skip PR, continue to next phase"**:
 - Mark the phase as completed
@@ -286,25 +264,6 @@ After PR creation:
 - Set `current_phase` to N in `.spex-state`
 - Output: "Paused at Phase [N]. Invoke `/speckit.spex-collab.phase-manager` when ready to continue."
 - Stop execution
-
-### If gh is NOT available
-
-Warn and provide manual instructions:
-
-```
-gh CLI not found. To create the PR manually:
-
-Branch: [current branch name]
-Target: [PR_BASE]
-Suggested title: [Feature Name] [Spec + Impl (N/T)]
-Suggested body (start with the review guide link):
-  > **[Review Guide](REVIEWERS_URL)** for full context: motivation, key decisions, and scope boundaries.
-  [phase section content]
-```
-
-Then present options to the user:
-- "Mark phase complete and continue" - proceed
-- "Pause here" - stop for manual action
 
 ## Update Phase State
 
@@ -327,6 +286,8 @@ tmp=$(mktemp) && jq \
 ```
 
 ## Triage Suggestion (after PR creation or push)
+
+Run this section only for GitHub when the forge returned a PR URL.
 
 After a PR is created or implementation is pushed, check if triage should be suggested.
 
@@ -394,6 +355,8 @@ Then set the flow state to triage-impl:
 
 ## Triage Gate Check (after triage-spec completes)
 
+Run this section only for GitHub.
+
 When the phase-manager is invoked and `triage_spec_passed` is true in the flow state, run the gate check before proceeding to the next phase.
 
 ### Read Triage State
@@ -431,7 +394,7 @@ Recommendation: Continue on the same PR. The review surface is manageable.
 
 **Question**: "Update this PR to include implementation?"
 **Options**:
-- "Yes, update title to [Spec + Impl] and continue" - update PR title and labels via `gh pr edit`, then proceed to implementation
+- "Yes, update title to [Spec + Impl] and continue" - update PR title and labels via the forge helper, then proceed to implementation
 - "No, keep as spec-only PR" - leave the PR as-is, proceed without changes
 
 If the user chooses to update:
@@ -446,16 +409,7 @@ else
   NEW_TITLE="${FEATURE_NAME} [Spec + Impl]"
 fi
 
-gh pr edit "$PR_NUM" --title "$NEW_TITLE"
-
-# Update labels
-LABELS_ENABLED=$(yq -r '.labels.enabled // true' "$COLLAB_CONFIG" 2>/dev/null || echo "true")
-if [ "$LABELS_ENABLED" = "true" ]; then
-  SPEC_LABEL=$(yq -r '.labels.spec // "spex/spec"' "$COLLAB_CONFIG" 2>/dev/null || echo "spex/spec")
-  SPEC_APPROVED_LABEL=$(yq -r '.labels.spec_approved // "spex/spec-approved"' "$COLLAB_CONFIG" 2>/dev/null || echo "spex/spec-approved")
-  IMPL_LABEL=$(yq -r '.labels.implement // "spex/implement"' "$COLLAB_CONFIG" 2>/dev/null || echo "spex/implement")
-  gh pr edit "$PR_NUM" --remove-label "$SPEC_LABEL" --add-label "$SPEC_APPROVED_LABEL","$IMPL_LABEL" 2>/dev/null || true
-fi
+"$FORGE" edit --number "$PR_NUM" --title "$NEW_TITLE" "${LABEL_ARGS[@]}"
 ```
 
 If `COMMENT_COUNT` >= `SPLIT_THRESHOLD`:
