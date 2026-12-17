@@ -87,6 +87,30 @@ Same as today's `create` action, with one difference: before switching the main 
 
 Status line: `WORKTREE_CREATED path=<abs> branch=<name>` (kept for compatibility with ship and existing docs), then `cd <abs-path>`.
 
+## `repair`
+
+Copies the spex setup into a linked worktree that spex did not prepare (for example one created with plain `git worktree add`), from the main checkout. Unlike `prepare` and `adopt`, it runs from inside the unprepared worktree and creates nothing.
+
+```
+spex-worktree.sh repair
+```
+
+**Outcomes** (first stdout line):
+
+| Status line | When | Effect |
+|-------------|------|--------|
+| `WORKTREE_REPAIRED source=<abs>` | Inside a linked worktree whose `.specify/spex.json` declares extensions while `.specify/extensions.yml` is missing, and the main checkout has the setup | The gitignored configuration is copied from the main checkout following the rules in the section below. A `NOTICE:` says a new session is needed for the status line. No `cd` line |
+| `WORKTREE_SKIPPED reason=not-a-linked-worktree` | Run in the main checkout | Nothing changed. The `WARNING:` names `/spex:init` |
+| `WORKTREE_SKIPPED reason=no-extensions-declared` | No `.specify/spex.json`, or it declares no extensions | Nothing changed |
+| `WORKTREE_SKIPPED reason=already-initialized` | `.specify/extensions.yml` exists | Nothing changed; repair never overwrites an existing local setup |
+
+**Failure** (exit 1, nothing copied):
+
+- `.specify/spex.json` is not valid JSON: `ERROR: cannot read the extension declaration from .specify/spex.json`
+- The main checkout has no setup either: `ERROR: the main checkout at <abs> has no spex setup either; run /spex:init there first`
+
+**Guarantees**: never writes the `spex-prepared` marker, so a repaired worktree stays user-created and `finalize` never renames or removes it; never moves state files; preserves the worktree's own `.specify/feature.json` byte-for-byte across the copy.
+
 ## Configuration copied into the worktree (all subcommands that create one)
 
 - `.specify/` (rsync, excluding `.git` and per-session state files such as `.spex-state` and `.pr-triage-state.json`; only state that belongs to the running specify is moved in separately)

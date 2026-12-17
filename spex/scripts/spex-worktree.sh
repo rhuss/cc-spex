@@ -13,6 +13,9 @@
 #   spex-worktree.sh adopt
 #       Legacy path: move a feature branch checked out in the main checkout
 #       into a new worktree (finalize fallback, ensure action).
+#   spex-worktree.sh repair
+#       Copy the spex setup from the main checkout into this linked worktree
+#       when it is missing. Refuses to overwrite an existing local setup.
 #
 # Output is line-oriented. The first stdout line is a machine-readable status
 # line (`WORKTREE_<STATUS> key=value ...`). Human-readable lines follow, and
@@ -43,6 +46,7 @@ Usage:
   spex-worktree.sh prepare --short-name <name> [--description <text>] [--branch <exact-name>]
   spex-worktree.sh finalize
   spex-worktree.sh adopt
+  spex-worktree.sh repair
 EOF
 }
 
@@ -1037,6 +1041,66 @@ cmd_finalize() {
   echo "cd $path"
 }
 
+# Copy the gitignored spex setup from the main checkout into a linked
+# worktree that spex did not prepare (issue #74). The extensions.yml
+# precondition is the guard: repair never overwrites an existing local
+# setup, never writes the spex-prepared marker and never moves state.
+cmd_repair() {
+  [ $# -eq 0 ] || { usage; exit 2; }
+  local root main fj=""
+
+  root=$(current_root) || die "not inside a git working tree"
+
+  if ! in_linked_worktree; then
+    echo "WORKTREE_SKIPPED reason=not-a-linked-worktree"
+    echo "WARNING: repair copies the spex setup into a linked worktree, and this is the main checkout. Nothing was changed; run /spex:init here if it is not initialized."
+    return 0
+  fi
+
+  if [ ! -f "$root/.specify/spex.json" ] ||
+     ! jq -e '(.extensions // []) | length > 0' "$root/.specify/spex.json" >/dev/null 2>&1; then
+    if [ -f "$root/.specify/spex.json" ] && ! jq empty "$root/.specify/spex.json" >/dev/null 2>&1; then
+      die "cannot read the extension declaration from .specify/spex.json"
+    fi
+    echo "WORKTREE_SKIPPED reason=no-extensions-declared"
+    echo "WARNING: .specify/spex.json declares no spex extensions, so there is no spex setup to adopt. Run /spex:init in the main checkout first."
+    return 0
+  fi
+
+  if [ -f "$root/.specify/extensions.yml" ]; then
+    echo "WORKTREE_SKIPPED reason=already-initialized"
+    echo "WARNING: .specify/extensions.yml already exists; repair never overwrites an existing local spex setup. Nothing was changed."
+    return 0
+  fi
+
+  main=$(main_root) || die "cannot find the main checkout"
+  if [ ! -f "$main/.specify/extensions.yml" ]; then
+    die "the main checkout at $main has no spex setup either; run /spex:init there first"
+  fi
+
+  if [ -f "$root/.specify/feature.json" ]; then
+    fj=$(mktemp) || die "could not back up .specify/feature.json"
+    if ! cp -p "$root/.specify/feature.json" "$fj"; then
+      rm -f "$fj"
+      die "could not back up .specify/feature.json"
+    fi
+  fi
+  if ! copy_config "$main" "$root"; then
+    [ -n "$fj" ] && rm -f "$fj"
+    die "could not copy the spex setup from $main"
+  fi
+  if [ -n "$fj" ]; then
+    if ! cp -p "$fj" "$root/.specify/feature.json"; then
+      rm -f "$fj"
+      die "could not restore .specify/feature.json"
+    fi
+    rm -f "$fj"
+  fi
+
+  echo "WORKTREE_REPAIRED source=$main"
+  echo "NOTICE: spex setup copied from the main checkout. Start a new session so the status line returns."
+}
+
 # Legacy move of a feature branch checked out in the main checkout into a
 # new worktree. Commits only the feature's spec directory before switching
 # the main checkout back to the default branch.
@@ -1156,7 +1220,7 @@ cmd_adopt() {
 main() {
   local sub="${1:-}"
   case "$sub" in
-    prepare|finalize|adopt) ;;
+    prepare|finalize|adopt|repair) ;;
     -h|--help) usage; exit 0 ;;
     *) usage; exit 2 ;;
   esac
@@ -1166,6 +1230,7 @@ main() {
     prepare) cmd_prepare "$@" ;;
     finalize) cmd_finalize "$@" ;;
     adopt) cmd_adopt "$@" ;;
+    repair) cmd_repair "$@" ;;
   esac
 }
 

@@ -1241,6 +1241,106 @@ assert_eq "no commit reachable from the feature branch only" "0" "$FEATURE_ONLY"
 assert_eq "main checkout never left main" "main" "$(sort -u "$TMPROOT/heads.txt" | tr '\n' ' ' | sed 's/ $//')"
 
 # ===========================================================================
+# Test cases: repair
+# ===========================================================================
+
+echo "Test: repair copies the setup into a manually created worktree"
+make_repo
+mkdir -p "$REPO/.specify"
+printf '{"extensions":["spex-gates","spex-worktrees"],"security":"safe"}' > "$REPO/.specify/spex.json"
+git -C "$REPO" add -f .specify/spex.json
+git -C "$REPO" commit -qm spex-declaration
+printf 'extensions-marker\n' > "$REPO/.specify/extensions.yml"
+mkdir -p "$REPO/.specify/templates" "$REPO/.claude"
+printf 'template-marker\n' > "$REPO/.specify/templates/spec-template.md"
+printf 'settings-marker\n' > "$REPO/.claude/settings.local.json"
+git -C "$REPO" worktree add -q "$TMPROOT/wt" -b 001-repair-test
+mkdir -p "$TMPROOT/wt/.specify"
+printf '{"feature_directory":"specs/001-repair-test"}' > "$TMPROOT/wt/.specify/feature.json"
+run_wt "$TMPROOT/wt" repair
+assert_eq "exit code" "0" "$RC"
+assert_eq "status line" "WORKTREE_REPAIRED source=$REPO" "$(status_line)"
+assert_eq "extensions.yml copied" "extensions-marker" "$(cat "$TMPROOT/wt/.specify/extensions.yml")"
+assert_eq "template copied" "template-marker" "$(cat "$TMPROOT/wt/.specify/templates/spec-template.md")"
+assert_eq "settings copied" "settings-marker" "$(cat "$TMPROOT/wt/.claude/settings.local.json")"
+assert_eq "feature.json preserved" '{"feature_directory":"specs/001-repair-test"}' "$(cat "$TMPROOT/wt/.specify/feature.json")"
+assert_contains "session hint" "new session" "$OUT"
+WT_GIT_DIR=$(cd "$TMPROOT/wt" && cd "$(git rev-parse --git-dir)" && pwd -P)
+assert_no_file "no prepared marker" "$WT_GIT_DIR/spex-prepared"
+
+echo "Test: repair refuses in the main checkout"
+make_repo
+mkdir -p "$REPO/.specify"
+printf '{"extensions":["spex-gates"],"security":"safe"}' > "$REPO/.specify/spex.json"
+git -C "$REPO" add -f .specify/spex.json
+git -C "$REPO" commit -qm spex-declaration
+run_wt "$REPO" repair
+assert_eq "exit code" "0" "$RC"
+assert_eq "status line" "WORKTREE_SKIPPED reason=not-a-linked-worktree" "$(status_line)"
+assert_no_file "main extensions.yml not created" "$REPO/.specify/extensions.yml"
+
+echo "Test: repair refuses when the worktree is already initialized"
+make_repo
+mkdir -p "$REPO/.specify"
+printf '{"extensions":["spex-gates"],"security":"safe"}' > "$REPO/.specify/spex.json"
+git -C "$REPO" add -f .specify/spex.json
+git -C "$REPO" commit -qm spex-declaration
+printf 'main-marker\n' > "$REPO/.specify/extensions.yml"
+git -C "$REPO" worktree add -q "$TMPROOT/wt" -b 002-repair-init
+mkdir -p "$TMPROOT/wt/.specify"
+printf 'wt-marker\n' > "$TMPROOT/wt/.specify/extensions.yml"
+run_wt "$TMPROOT/wt" repair
+assert_eq "exit code" "0" "$RC"
+assert_eq "status line" "WORKTREE_SKIPPED reason=already-initialized" "$(status_line)"
+assert_eq "worktree extensions.yml untouched" "wt-marker" "$(cat "$TMPROOT/wt/.specify/extensions.yml")"
+
+echo "Test: repair refuses when no extensions are declared"
+make_repo
+mkdir -p "$REPO/.specify"
+printf '{"extensions":[],"security":"safe"}' > "$REPO/.specify/spex.json"
+git -C "$REPO" add -f .specify/spex.json
+git -C "$REPO" commit -qm spex-declaration
+printf 'main-marker\n' > "$REPO/.specify/extensions.yml"
+git -C "$REPO" worktree add -q "$TMPROOT/wt" -b 003-repair-empty
+run_wt "$TMPROOT/wt" repair
+assert_eq "exit code" "0" "$RC"
+assert_eq "status line for empty declaration" "WORKTREE_SKIPPED reason=no-extensions-declared" "$(status_line)"
+assert_no_file "nothing copied" "$TMPROOT/wt/.specify/extensions.yml"
+
+make_repo
+git -C "$REPO" worktree add -q "$TMPROOT/wt" -b 004-repair-absent
+run_wt "$TMPROOT/wt" repair
+assert_eq "exit code" "0" "$RC"
+assert_eq "status line for missing declaration" "WORKTREE_SKIPPED reason=no-extensions-declared" "$(status_line)"
+assert_no_file "nothing copied" "$TMPROOT/wt/.specify/extensions.yml"
+
+echo "Test: repair fails on an invalid declaration"
+make_repo
+mkdir -p "$REPO/.specify"
+printf '{"extensions":["spex-gates"],"security":"safe"}' > "$REPO/.specify/spex.json"
+git -C "$REPO" add -f .specify/spex.json
+git -C "$REPO" commit -qm spex-declaration
+printf 'main-marker\n' > "$REPO/.specify/extensions.yml"
+git -C "$REPO" worktree add -q "$TMPROOT/wt" -b 005-repair-invalid
+printf 'not json' > "$TMPROOT/wt/.specify/spex.json"
+run_wt "$TMPROOT/wt" repair
+assert_eq "exit code" "1" "$RC"
+assert_contains "error names the declaration" "ERROR: cannot read the extension declaration from .specify/spex.json" "$OUT"
+assert_no_file "nothing copied" "$TMPROOT/wt/.specify/extensions.yml"
+
+echo "Test: repair fails when the main checkout has no setup"
+make_repo
+mkdir -p "$REPO/.specify"
+printf '{"extensions":["spex-gates"],"security":"safe"}' > "$REPO/.specify/spex.json"
+git -C "$REPO" add -f .specify/spex.json
+git -C "$REPO" commit -qm spex-declaration
+git -C "$REPO" worktree add -q "$TMPROOT/wt" -b 006-repair-nomain
+run_wt "$TMPROOT/wt" repair
+assert_eq "exit code" "1" "$RC"
+assert_contains "error names the remedy" "ERROR: the main checkout at $REPO has no spex setup either; run /spex:init there first" "$OUT"
+assert_no_file "nothing copied" "$TMPROOT/wt/.specify/extensions.yml"
+
+# ===========================================================================
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"
