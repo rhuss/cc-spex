@@ -23,7 +23,9 @@ setup() {
   MAIN="$(cd "$WORKDIR" && pwd -P)/main"
   WT1="$MAIN/.claude/worktrees/001-first"
   WT2="$MAIN/.claude/worktrees/002-second"
-  mkdir -p "$MAIN/.specify" "$WT1/.specify" "$WT2/.specify"
+  TEST_CONFIG_DIR=""
+  TEST_SOURCE="$REPO_ROOT/spex"
+  mkdir -p "$MAIN/.specify" "$WT1/.specify" "$WT2/.specify" "$WORKDIR/home/.claude"
 }
 
 ship_state() {
@@ -171,13 +173,9 @@ assert_contains "wrapper output appears once, inner spex stays silent" "W[]" "$O
 assert_not_contains "no timeout" "TIMEOUT" "$OUT"
 cleanup
 
-# --- The status-line step exists twice: configure_statusline() in spex-init.sh and the
-# claude-statusline step in setup.yml. Both are extracted from the real files and run against
-# the same cases, so neither copy can drift unnoticed. ---
+# --- Exercise the real init and setup entry points with the same cases. ---
 
-# From the function header to the `}` that follows its closing message (the function body
-# holds a heredoc with its own `}` at column 0, so the first `}` is not the end).
-INIT_STEP=$(awk '/^configure_statusline\(\) \{/{on=1} on{print} on && /Status line configured/{done=1} done && /^\}/{exit}' \
+INIT_STEP=$(awk '/^configure_statusline\(\) \{/{on=1} on{print} on && /^\}/{exit}' \
   "$REPO_ROOT/spex/scripts/spex-init.sh")
 # From the step's `run: |` line to the next case (`codex:`), minus its 12-space indent.
 SETUP_STEP=$(awk '/- id: claude-statusline/{f=1; next} f && /^ *run: \|/{r=1; next} r && /^      codex:/{exit} r{sub(/^ {12}/, ""); print}' \
@@ -197,18 +195,35 @@ case "$SETUP_STEP" in
 esac
 if [ "$SETUP_OK" = "yes" ] && [[ "$SETUP_STEP" == *"id: codex"* ]]; then SETUP_OK=no; fi
 
-# Run one copy of the step inside $MAIN. $1 = init | setup. stderr goes to $WORKDIR/step.err.
+# Run one entry point inside $MAIN using fixture-only user settings.
 run_step() {
-  if [ "$1" = "init" ]; then
-    # $0 must be spex-init.sh: the function finds the statusline script next to it.
-    (cd "$MAIN" && bash -c "$INIT_STEP"$'\n'"configure_statusline" "$REPO_ROOT/spex/scripts/spex-init.sh" >/dev/null 2>"$WORKDIR/step.err") || true
-  else
-    (cd "$MAIN" && SPEX_SOURCE="$REPO_ROOT/spex" bash -c "$SETUP_STEP" >/dev/null 2>"$WORKDIR/step.err") || true
-  fi
+  (
+    cd "$MAIN" || exit 1
+    export HOME="$WORKDIR/home" CLAUDE_CONFIG_DIR="$TEST_CONFIG_DIR"
+    if [ "$1" = init ]; then
+      # $0 must point next to the shared installer, as in a real init run.
+      bash -c "$INIT_STEP"$'\n'"configure_statusline" "$TEST_SOURCE/scripts/spex-init.sh"
+    else
+      SPEX_SOURCE="$TEST_SOURCE" bash -c "$SETUP_STEP"
+    fi
+  ) >/dev/null 2>"$WORKDIR/step.err"
 }
 
 settings_command() {
   jq -r '.statusLine.command // empty' "$MAIN/.claude/settings.local.json" 2>/dev/null
+}
+
+put_statusline() {
+  mkdir -p "$(dirname "$1")"
+  jq -n --arg command "$2" --argjson padding "$3" \
+    '{statusLine: {type:"command", command:$command, padding:$padding}}' > "$1"
+}
+
+run_configured_statusline() {
+  local cwd="${1:-$MAIN}" command
+  command=$(settings_command)
+  jq -cn --arg cwd "$cwd" '{workspace:{current_dir:$cwd},context_window:{used_percentage:42}}' \
+    | (cd "$cwd" && env -u SHIP_STATE_FILE -u CLAUDE_PROJECT_DIR bash -c "$command")
 }
 
 CHAIN_REL=".claude/.spex-previous-statusline"
@@ -224,16 +239,19 @@ for KIND in init setup; do
   echo "Test [$KIND]: a status line given as a command line is chained and spex is installed (#54)"
   setup
   make_prev "$WORKDIR/bin/prev.sh"
-  mkdir -p "$MAIN/.claude"
-  printf '{"statusLine":{"type":"command","command":"bash %s --compact"}}\n' "$WORKDIR/bin/prev.sh" > "$MAIN/.claude/settings.local.json"
+  put_statusline "$MAIN/.claude/settings.local.json" "bash $WORKDIR/bin/prev.sh --compact" 3
+  put_statusline "$MAIN/.claude/settings.json" "bash $WORKDIR/bin/prev.sh --project" 2
+  put_statusline "$WORKDIR/home/.claude/settings.json" "bash $WORKDIR/bin/prev.sh --user" 1
   run_step "$KIND"
   assert_contains "chain file holds the whole command line" "bash $WORKDIR/bin/prev.sh --compact" \
     "$(cat "$MAIN/$CHAIN_REL" 2>/dev/null)"
   assert_contains "settings now point at the spex script" "spex-ship-statusline.sh" "$(settings_command)"
   # Run the command that settings now hold (not $STATUSLINE directly): this is what Claude Code runs.
-  OUT=$(cd "$MAIN" && printf '{"workspace":{"current_dir":"%s"},"context_window":{"used_percentage":42}}' "$MAIN" \
-    | env -u SHIP_STATE_FILE CLAUDE_PROJECT_DIR="$MAIN" bash -c "$(settings_command)" 2>/dev/null | sed $'s/\033\\[[0-9;]*m//g')
+  OUT=$(run_configured_statusline)
   assert_contains "the old status line still shows after setup" "PREV[--compact] stdin-ok" "$OUT"
+  assert_not_contains "the project command does not override local" "--project" "$OUT"
+  assert_not_contains "the user command does not override local" "--user" "$OUT"
+  assert_contains "keeps local padding" "3" "$(jq -r '.statusLine.padding' "$MAIN/.claude/settings.local.json")"
 
   echo "Test [$KIND]: running it twice changes nothing (idempotent)"
   CHAIN_BEFORE=$(cat "$MAIN/$CHAIN_REL")
@@ -241,6 +259,51 @@ for KIND in init setup; do
   run_step "$KIND"
   assert_contains "chain file unchanged" "$CHAIN_BEFORE" "$(cat "$MAIN/$CHAIN_REL")"
   assert_contains "settings unchanged" "$SETTINGS_BEFORE" "$(cat "$MAIN/.claude/settings.local.json")"
+  cleanup
+
+  echo "Test [$KIND]: project status line wins over user and displays without an active flow"
+  setup
+  make_prev "$WORKDIR/bin/prev.sh"
+  put_statusline "$MAIN/.claude/settings.json" "bash $WORKDIR/bin/prev.sh --project" 2
+  put_statusline "$WORKDIR/home/.claude/settings.json" "bash $WORKDIR/bin/prev.sh --user" 1
+  printf '%s\n' '{"permissions":{"allow":["Skill"]}}' > "$MAIN/.claude/settings.local.json"
+  PROJECT_BEFORE=$(cat "$MAIN/.claude/settings.json")
+  USER_BEFORE=$(cat "$WORKDIR/home/.claude/settings.json")
+  run_step "$KIND"
+  OUT=$(run_configured_statusline)
+  assert_contains "project status line displays with Claude stdin" "PREV[--project] stdin-ok" "$OUT"
+  assert_not_contains "the user command does not override project" "--user" "$OUT"
+  assert_contains "keeps project padding" "2" "$(jq -r '.statusLine.padding' "$MAIN/.claude/settings.local.json")"
+  assert_contains "keeps existing local settings" '["Skill"]' "$(jq -c '.permissions.allow' "$MAIN/.claude/settings.local.json")"
+  assert_contains "project settings are unchanged" "$PROJECT_BEFORE" "$(cat "$MAIN/.claude/settings.json")"
+  assert_contains "user settings are unchanged" "$USER_BEFORE" "$(cat "$WORKDIR/home/.claude/settings.json")"
+  git -C "$MAIN" init -q -b main
+  mkdir -p "$MAIN/src"
+  assert_contains "subdirectory still sees the idle project line" "PREV[--project] stdin-ok" "$(run_configured_statusline "$MAIN/src")"
+  cleanup
+
+  echo "Test [$KIND]: user status line is restored under an existing Spex wrapper"
+  setup
+  make_prev "$WORKDIR/bin/prev.sh"
+  put_statusline "$WORKDIR/home/.claude/settings.json" "bash $WORKDIR/bin/prev.sh --user" 1
+  put_statusline "$MAIN/.claude/settings.local.json" "$STATUSLINE" 0
+  run_step "$KIND"
+  assert_contains "restores the user line without an active flow" "PREV[--user] stdin-ok" "$(run_configured_statusline)"
+  cleanup
+
+  echo "Test [$KIND]: CLAUDE_CONFIG_DIR is the user scope, with a plugin path containing spaces"
+  setup
+  make_prev "$WORKDIR/bin/prev.sh"
+  TEST_CONFIG_DIR="$WORKDIR/custom config"
+  TEST_SOURCE="$WORKDIR/plugin with spaces"
+  mkdir -p "$TEST_SOURCE/scripts"
+  cp "$REPO_ROOT"/spex/scripts/spex-{configure-statusline,ship-statusline}.sh "$TEST_SOURCE/scripts/"
+  put_statusline "$TEST_CONFIG_DIR/settings.json" "bash $WORKDIR/bin/prev.sh --custom-user" 1
+  put_statusline "$WORKDIR/home/.claude/settings.json" "bash $WORKDIR/bin/prev.sh --home-user" 0
+  run_step "$KIND"
+  OUT=$(run_configured_statusline)
+  assert_contains "custom user settings drive the idle line" "PREV[--custom-user] stdin-ok" "$OUT"
+  assert_not_contains "home settings do not override CLAUDE_CONFIG_DIR" "--home-user" "$OUT"
   cleanup
 
   echo "Test [$KIND]: a dead spex path is refreshed, not kept and not chained"
@@ -282,6 +345,18 @@ for KIND in init setup; do
   assert_contains "settings.local.json is untouched" "$SETTINGS_BEFORE" "$(cat "$MAIN/.claude/settings.local.json")"
   cleanup
 done
+
+echo "Test: the configured status line displays when stale flow state is cleared"
+setup
+make_prev "$WORKDIR/bin/prev.sh"
+put_statusline "$WORKDIR/home/.claude/settings.json" "bash $WORKDIR/bin/prev.sh --user" 1
+git -C "$MAIN" init -q -b main
+git -C "$MAIN" -c user.email=t@e -c user.name=t -c commit.gpgsign=false commit -q --allow-empty -m init
+run_step init
+printf '%s\n' '{"mode":"flow","feature_branch":"already-merged"}' > "$MAIN/.specify/.spex-state"
+assert_contains "user line displays on the invocation that clears stale state" "PREV[--user] stdin-ok" "$(run_configured_statusline)"
+assert_not_contains "stale flow state cleared" "yes" "$([ -e "$MAIN/.specify/.spex-state" ] && echo yes || echo no)"
+cleanup
 
 # --- Golden outputs: the rendered Claude status line must stay byte-identical ---
 # Captured from the status line before the --banner mode was added. Each fixture

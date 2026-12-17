@@ -50,7 +50,8 @@ fi
 
 # Chain to previous statusline if configured
 CHAIN_FILE=""
-for candidate in ".claude/.spex-previous-statusline" "${CLAUDE_PROJECT_DIR:-.}/.claude/.spex-previous-statusline"; do
+for candidate in ".claude/.spex-previous-statusline" "$SESSION_ROOT/.claude/.spex-previous-statusline" \
+                 "${CLAUDE_PROJECT_DIR:-.}/.claude/.spex-previous-statusline"; do
   if [ -f "$candidate" ]; then
     CHAIN_FILE="$candidate"
     break
@@ -108,6 +109,7 @@ if [ "$MODE" = "flow" ] && [ "$BANNER_MODE" = false ]; then
     CURRENT_BRANCH=$(git -C "$SESSION_ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
     if [ -n "$CURRENT_BRANCH" ] && [ "$CURRENT_BRANCH" != "$FEATURE_BRANCH" ]; then
       rm -f "$STATE_FILE"
+      get_chain_output
       exit 0
     fi
   fi
