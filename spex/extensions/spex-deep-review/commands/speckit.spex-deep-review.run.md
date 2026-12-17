@@ -34,7 +34,7 @@ If this succeeds (outputs JSON with `FEATURE_SPEC`), use the resolved spec path 
 
 ### External Tool Settings Resolution
 
-**Always read config first.** The deep-review command is self-contained and reads its own config regardless of what the caller provides. Caller-provided values in prompt text are ignored for external tool settings. Only explicit CLI flags (`--no-coderabbit`, `--no-codex`, `--no-copilot`, `--no-external`) serve as overrides.
+**Always read config first.** The deep-review command is self-contained and reads its own config regardless of what the caller provides. Caller-provided values in prompt text are ignored for external tool settings. Only the explicit CLI flags listed below serve as overrides.
 
 This prevents callers (e.g., ship pipeline subagent prompts) from accidentally disabling tools by passing stale or incorrect values.
 
@@ -129,17 +129,27 @@ git diff --name-only --cached 2>/dev/null
 
 ### Step 2: Detect External Tools
 
-Check for external review CLIs, respecting the external tool settings from the caller:
+Check for external review CLIs using the resolved settings. For each Copilot block (detection and review), pass the explicit flags from the deep-review invocation as Bash positional arguments in their original order. Leave the argument list empty when the command was invoked without flags.
 
 ```bash
 # CodeRabbit (skip only if explicitly disabled in config)
 which coderabbit >/dev/null 2>&1 && echo "CODERABBIT_AVAILABLE=true"
 
-# GitHub Copilot CLI (run this check only if the resolved copilot setting is true).
-# Set COPILOT_ENABLED to the resolved copilot setting (true or false) first.
-COPILOT_ENABLED=true
-if [ "$COPILOT_ENABLED" = "true" ]; then
-  which copilot >/dev/null 2>&1 && echo "COPILOT_AVAILABLE=true"
+# Resolve Copilot again because this block runs in its own shell.
+DEEP_REVIEW_CONFIG=".specify/extensions/spex-deep-review/deep-review-config.yml"
+COPILOT_ENABLED=$(yq -r '.external_tools.copilot' "$DEEP_REVIEW_CONFIG" 2>/dev/null | tr '[:upper:]' '[:lower:]' || true)
+case "$COPILOT_ENABLED" in
+  false|no|off) COPILOT_ENABLED=false ;;
+  *) COPILOT_ENABLED=true ;;
+esac
+for arg in "$@"; do
+  case "$arg" in
+    --external|--copilot) COPILOT_ENABLED=true ;;
+    --no-external|--no-copilot) COPILOT_ENABLED=false ;;
+  esac
+done
+if [ "$COPILOT_ENABLED" = "true" ] && which copilot >/dev/null 2>&1; then
+  echo "COPILOT_AVAILABLE=true"
 fi
 
 ```
@@ -356,10 +366,20 @@ Parse output:
 
 **Copilot CLI** (only when the resolved copilot setting is `true` and `COPILOT_AVAILABLE=true`; when it is `false`, never send the diff to Copilot):
 ```bash
-# Set COPILOT_ENABLED to the resolved copilot setting (true or false) first.
-# The diff is only built and sent when it is true.
-COPILOT_ENABLED=true
-if [ "$COPILOT_ENABLED" = "true" ]; then
+# Resolve Copilot again before building or sending the diff.
+DEEP_REVIEW_CONFIG=".specify/extensions/spex-deep-review/deep-review-config.yml"
+COPILOT_ENABLED=$(yq -r '.external_tools.copilot' "$DEEP_REVIEW_CONFIG" 2>/dev/null | tr '[:upper:]' '[:lower:]' || true)
+case "$COPILOT_ENABLED" in
+  false|no|off) COPILOT_ENABLED=false ;;
+  *) COPILOT_ENABLED=true ;;
+esac
+for arg in "$@"; do
+  case "$arg" in
+    --external|--copilot) COPILOT_ENABLED=true ;;
+    --no-external|--no-copilot) COPILOT_ENABLED=false ;;
+  esac
+done
+if [ "$COPILOT_ENABLED" = "true" ] && command -v copilot >/dev/null 2>&1; then
   copilot -s -p "Review the following git diff for bugs, security issues, and code quality problems. Output ONLY a structured list of findings. For each finding use this exact format:
 
 ### FINDING

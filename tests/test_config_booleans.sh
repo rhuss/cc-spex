@@ -55,15 +55,19 @@ chmod +x "$WORK/fakebin/yq"
 
 run_with_config() {
   # $1 = JSON config body ("" = no config file); $2 = PATH to use
+  # Optional remaining arguments: script to run, followed by its arguments.
   local project="$WORK/project"
+  local body="$1" path="$2"
+  shift 2
+  [ "$#" -gt 0 ] || set -- "$WORK/read_config.sh"
   rm -rf "$project"
   mkdir -p "$project/.specify/extensions/spex-deep-review"
-  if [ -n "$1" ]; then
-    printf '%s\n' "$1" > "$project/.specify/extensions/spex-deep-review/deep-review-config.yml"
+  if [ -n "$body" ]; then
+    printf '%s\n' "$body" > "$project/.specify/extensions/spex-deep-review/deep-review-config.yml"
   fi
   # BASH_BIN was resolved before PATH was filtered, so removing a folder that holds both yq and
   # bash (for example /usr/bin) cannot make bash disappear.
-  (cd "$project" && PATH="$2" "$BASH_BIN" "$WORK/read_config.sh" 2>"$WORK/stderr")
+  (cd "$project" && PATH="$path" "$BASH_BIN" "$@" 2>"$WORK/stderr")
 }
 
 echo "Test: the real config block from the deep-review command"
@@ -108,11 +112,13 @@ run_with_config '# only a comment' "$WITH_YQ" >/dev/null
 assert_eq "a comment-only config does not warn" "" "$(cat "$WORK/stderr")"
 
 echo "Test: config present but yq missing"
-# A PATH that holds only the tools the config block needs (tr), so no yq can be found even where
+# A PATH that holds only the tools the tested blocks need, so no yq can be found even where
 # yq and the system tools share a folder (CI runners ship yq in /usr/bin).
 mkdir -p "$WORK/toolbin"
-printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v tr)" > "$WORK/toolbin/tr"
-chmod +x "$WORK/toolbin/tr"
+for tool in tr head sed jq; do
+  printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v "$tool")" > "$WORK/toolbin/$tool"
+  chmod +x "$WORK/toolbin/$tool"
+done
 NO_YQ_PATH="$WORK/toolbin"
 assert_eq "defaults are used" "coderabbit=true copilot=true codex=true" \
   "$(run_with_config '{"external_tools":{"copilot":false}}' "$NO_YQ_PATH")"
@@ -123,15 +129,18 @@ assert_eq "no config and no yq: defaults" "coderabbit=true copilot=true codex=tr
   "$(run_with_config '' "$NO_YQ_PATH")"
 assert_eq "no config and no yq: stderr is empty" "" "$(cat "$WORK/stderr")"
 
-# Run the first bash block of a command file that contains a marker, with a config file placed
-# in the project. $1 = command file, $2 = marker regex (awk), $3 = config path inside the
-# project, $4 = JSON config body ("" = none), $5 = line to print the result.
+# Extract the first Bash block that contains the marker regex.
+extract_block() {
+  # A block that has no closing fence (reviewers.md has one) ends where the next block opens.
+  awk -v marker="$2" '/^```bash/{if (inblock && block ~ marker) {printf "%s", block; exit} inblock=1; block=""; next}
+       /^```/{if (inblock && block ~ marker) {printf "%s", block; exit} inblock=0; next}
+       inblock{block = block $0 "\n"}' "$1"
+}
+
+# Run a config block with $3 = config path, $4 = JSON body ("" = none), $5 = result command.
 run_other_block() {
   local file="$1" marker="$2" config_path="$3" body="$4" echo_line="$5"
-  # A block that has no closing fence (reviewers.md has one) ends where the next block opens.
-  awk -v marker="$marker" '/^```bash/{if (inblock && block ~ marker) {printf "%s", block; exit} inblock=1; block=""; next}
-       /^```/{if (inblock && block ~ marker) {printf "%s", block; exit} inblock=0; next}
-       inblock{block = block $0 "\n"}' "$file" > "$WORK/other_block.sh"
+  extract_block "$file" "$marker" > "$WORK/other_block.sh"
   # Cut at the first `git push` so the test never runs the push or the prose after it.
   sed '/^git push/,$d' "$WORK/other_block.sh" > "$WORK/other_block.cut"
   mv "$WORK/other_block.cut" "$WORK/other_block.sh"
@@ -188,7 +197,84 @@ LEFT=$(grep -rnE "(yq|jq)[^|]*['\"][^'\"]*//[[:space:]]*true\b" \
 assert_eq "no // boolean reads remain" "" "$LEFT"
 
 echo "Test: the Copilot opt-out guards both the detection and the call"
-assert_eq "copilot detection and call are both guarded" "2" "$(grep -c 'if \[ "\$COPILOT_ENABLED" = "true" \]' "$RUN_MD")"
+extract_block "$RUN_MD" "which copilot" > "$WORK/detect_copilot.sh"
+extract_block "$RUN_MD" "copilot -s -p" > "$WORK/call_copilot.sh"
+mkdir -p "$WORK/stubs"
+cat > "$WORK/stubs/which" <<'STUB'
+#!/bin/sh
+[ "$1" = copilot ] || exit 1
+echo detected >> "$TRACE"
+STUB
+cat > "$WORK/stubs/git" <<'STUB'
+#!/bin/sh
+echo diff >> "$TRACE"
+echo sample-diff
+STUB
+cat > "$WORK/stubs/copilot" <<'STUB'
+#!/bin/sh
+case "$*" in
+  *sample-diff*) echo invoked >> "$TRACE" ;;
+  *) exit 1 ;;
+esac
+STUB
+cat > "$WORK/stubs/gh" <<'STUB'
+#!/bin/sh
+case "$4" in
+  --remove-label) echo "labels updated" ;;
+esac
+STUB
+chmod +x "$WORK/stubs/"*
+
+for block in detect_copilot call_copilot; do
+  assert_eq "$block: shipped block found" "yes" "$([ -s "$WORK/$block.sh" ] && echo yes)"
+done
+run_copilot() {
+  local body="$1" block
+  shift
+  export TRACE="$WORK/copilot-trace"
+  : > "$TRACE"
+  for block in detect_copilot call_copilot; do
+    run_with_config "$body" "$WORK/stubs:$WITH_YQ" "$WORK/$block.sh" "$@" >/dev/null || return 1
+  done
+  cat "$TRACE"
+}
+COPILOT_ON=$'detected\ndiff\ninvoked'
+assert_eq "copilot: false skips lookup, diff, and invocation" "" \
+  "$(run_copilot '{"external_tools":{"copilot":false}}' || echo "BLOCK FAILED")"
+assert_eq "copilot: OFF also skips lookup, diff, and invocation" "" \
+  "$(run_copilot '{"external_tools":{"copilot":"OFF"}}' || echo "BLOCK FAILED")"
+assert_eq "copilot: true performs lookup and sends the diff" "$COPILOT_ON" \
+  "$(run_copilot '{"external_tools":{"copilot":true}}' || echo "BLOCK FAILED")"
+assert_eq "--no-copilot overrides copilot: true" "" \
+  "$(run_copilot '{"external_tools":{"copilot":true}}' --no-copilot || echo "BLOCK FAILED")"
+assert_eq "later --no-external overrides --copilot" "" \
+  "$(run_copilot '{}' --copilot --no-external || echo "BLOCK FAILED")"
+assert_eq "later --copilot overrides --no-external and config" "$COPILOT_ON" \
+  "$(run_copilot '{"external_tools":{"copilot":false}}' --no-external --copilot || echo "BLOCK FAILED")"
+
+echo "Test: resumed phase-manager label handling"
+PHASE_MD="$REPO_ROOT/spex/extensions/spex-collab/commands/speckit.spex-collab.phase-manager.md"
+extract_block "$PHASE_MD" "gh pr edit.*--remove-label" > "$WORK/resume_phase.sh"
+assert_eq "phase-manager: shipped resume block found" "yes" \
+  "$([ -s "$WORK/resume_phase.sh" ] && echo yes)"
+mkdir -p "$WORK/resume/$(dirname "$COLLAB_CFG")"
+printf '# Feature Specification: Demo\n' > "$WORK/resume/spec.md"
+printf '{"collab":{"phase_plan":[{}]}}\n' > "$WORK/resume/.specify/.spex-state"
+printf '{"labels":{"enabled":false}}\n' > "$WORK/resume/$COLLAB_CFG"
+run_phase_labels() {
+  (cd "$WORK/resume" && FEATURE_DIR=. PR_NUM=1 PATH="$WORK/stubs:$1" \
+    "$BASH_BIN" "$WORK/resume_phase.sh" 2>"$WORK/stderr")
+}
+assert_eq "resumed phase honors labels.enabled: false" "" "$(run_phase_labels "$WITH_YQ")"
+assert_eq "resumed phase with missing yq uses default labels" "labels updated" \
+  "$(run_phase_labels "$NO_YQ_PATH")"
+assert_eq "resumed phase with missing yq warns exactly once" \
+  "spex: yq not found; $COLLAB_CFG ignored, using defaults (install: brew install yq | winget install MikeFarah.yq | https://github.com/mikefarah/yq)" \
+  "$(cat "$WORK/stderr")"
+rm "$WORK/resume/$COLLAB_CFG"
+assert_eq "resumed phase with no config uses default labels" "labels updated" \
+  "$(run_phase_labels "$NO_YQ_PATH")"
+assert_eq "resumed phase with no config does not warn" "" "$(cat "$WORK/stderr")"
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"

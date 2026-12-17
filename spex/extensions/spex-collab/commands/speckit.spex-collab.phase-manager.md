@@ -456,7 +456,11 @@ fi
 
 gh pr edit "$PR_NUM" --title "$NEW_TITLE"
 
-# Update labels (COLLAB_CONFIG was already checked for yq when the spec PR was created)
+# The triage gate can run in a fresh invocation after the spec PR was created.
+COLLAB_CONFIG=".specify/extensions/spex-collab/collab-config.yml"
+if [ -f "$COLLAB_CONFIG" ] && ! command -v yq >/dev/null 2>&1; then
+  echo "spex: yq not found; $COLLAB_CONFIG ignored, using defaults (install: brew install yq | winget install MikeFarah.yq | https://github.com/mikefarah/yq)" >&2
+fi
 LABELS_ENABLED=$(yq -r '.labels.enabled' "$COLLAB_CONFIG" 2>/dev/null | tr '[:upper:]' '[:lower:]')
 case "$LABELS_ENABLED" in
   true|yes|on) LABELS_ENABLED=true ;;
