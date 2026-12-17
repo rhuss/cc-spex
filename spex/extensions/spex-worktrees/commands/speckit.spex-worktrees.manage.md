@@ -180,6 +180,8 @@ User-invoked action for a worktree that spex did not prepare (for example one cr
 "$WORKTREE_SCRIPT" repair
 ```
 
+When `$WORKTREE_SCRIPT` is missing, this checkout lacks the spex setup, which is exactly the situation repair addresses (the extension scripts are part of the gitignored per-checkout setup). Run the plugin's copy instead, the path named in the context-hook warning: `sh <plugin-root>/scripts/spex-worktree.sh repair`.
+
 The script refuses unless this is a linked worktree whose `.specify/spex.json` declares extensions and whose `.specify/extensions.yml` is missing, and the main checkout has the setup. It never writes the `spex-prepared` marker, never moves state files, and preserves this worktree's own `.specify/feature.json`.
 
 - **`WORKTREE_REPAIRED source=<abs>`**: tell the user the setup was copied from the main checkout and that a new session is needed for the status line to return.
