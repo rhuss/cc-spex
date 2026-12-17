@@ -11,16 +11,17 @@
 #            .claude/settings.local.json under DIR, when those files exist.
 #            Also removes a spex security level that an earlier version wrote
 #            into the committed .claude/settings.json: only when its allow
-#            list is exactly a known spex level (the entries are removed and
-#            defaultMode bypassPermissions is cleared); otherwise a WARNING
-#            is printed and the file is left alone.
+#            list is exactly a known spex level. A YOLO match also clears
+#            defaultMode bypassPermissions. An unrecognized list that looks
+#            like spex permissions is left alone with a WARNING.
 #   apply   Append each RULE that is missing to permissions.allow in
 #            .claude/settings.local.json (created when missing; the personal,
 #            uncommitted file, never the committed settings.json), keeping the order
 #            of the existing entries, optionally set permissions.defaultMode,
 #            then migrate legacy rules in the same file. The file is left
-#            alone with a WARNING when it is tracked by git, not ignored by
-#            git, a symlink or a hard link.
+#            alone with a WARNING if Git cannot verify its status, it is
+#            tracked or unignored in a work tree, or it is a symlink or a hard
+#            link.
 #
 #   --root          Project root (default: current directory). Paths in the
 #                   output are relative to it.
@@ -344,6 +345,10 @@ downgrade_committed_file() {
   _rel=".claude/settings.json"
   [ -f "$ROOT/$_rel" ] || return 0
   _file=$(project_target "$_rel") || return 0
+  if same_file "$_file" "$ROOT/$APPLY_FILE"; then
+    warn "$_rel resolves to the personal $APPLY_FILE; spex permissions not removed"
+    return 0
+  fi
   is_json_document "$_file" || return 0
   _res=$(jq -c "$JQ_DEFS $JQ_DOWNGRADE" "$_file" 2>/dev/null) || return 0
   _status=$(printf '%s' "$_res" | jq -r '.status')
@@ -411,36 +416,65 @@ link_count() {
   stat -c %h "$1" 2>/dev/null || stat -f %l "$1" 2>/dev/null || echo 1
 }
 
-# apply_target_is_personal <relpath>: true when <relpath> under $ROOT is safe
-# to hold a personal permission level. Prints a WARNING and fails when the file
-# is a symlink or hard link (it may be shared with other people or projects),
-# is tracked by git, or is inside a git work tree without being ignored (a
-# plain `git add -A` would commit it). Outside a git work tree nothing can be
-# committed, so only the link checks apply.
-apply_target_is_personal() {
-  _rel=$1
-  _abs="$ROOT/$_rel"
-  if [ -L "$_abs" ]; then
+# no_git_marker <directory>: confirm that Git's "not a git repository" means
+# no checkout is present. Git also prints it for some broken .git directories.
+no_git_marker() {
+  _probe=$1
+  while :; do
+    [ -r "$_probe" ] && [ -x "$_probe" ] || return 1
+    if [ -e "$_probe/.git" ] || [ -L "$_probe/.git" ]; then
+      return 1
+    fi
+    _parent=$(dirname "$_probe")
+    [ "$_parent" != "$_probe" ] || return 0
+    _probe=$_parent
+  done
+}
+
+# apply_target_is_personal <canonical-path>: refuse shared files and check the
+# work tree that owns the resolved destination. Use a subshell so the caller's
+# Git environment and shell variables stay intact.
+apply_target_is_personal() (
+  _rel="$APPLY_FILE"
+  _file=$1
+  if [ -L "$ROOT/$_rel" ]; then
     warn "$_rel is a symlink; permissions not applied (replace it with a regular file first)"
     return 1
   fi
-  if [ -f "$_abs" ] && [ "$(link_count "$_abs")" -gt 1 ]; then
+  if [ -f "$_file" ] && [ "$(link_count "$_file")" -gt 1 ]; then
     warn "$_rel is hard-linked to another file; permissions not applied (replace it with a regular file first)"
     return 1
   fi
-  if ! git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    return 0
+
+  _dir=$(dirname "$_file")
+  _path=$(basename "$_file")
+  if [ ! -d "$_dir" ]; then
+    # A new project may not have .claude yet. Start discovery in its parent.
+    _path="$(basename "$_dir")/$_path"
+    _dir=$(dirname "$_dir")
   fi
-  if git -C "$ROOT" ls-files --error-unmatch -- "$_rel" >/dev/null 2>&1; then
-    warn "$_rel is tracked by git; permissions not applied (run: git rm --cached $_rel)"
+  unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_CEILING_DIRECTORIES
+  if ! _inside=$(LC_ALL=C git -C "$_dir" rev-parse --is-inside-work-tree 2>&1); then
+    case "$_inside" in
+      "fatal: not a git repository"*) no_git_marker "$_dir" && return 0 ;;
+    esac
+    _inside=
+  fi
+  if [ "$_inside" != true ] || ! _tracked=$(git -C "$_dir" ls-files -- "$_path" 2>/dev/null); then
+    warn "$_rel could not be verified by Git; permissions not applied (check Git access to the destination)"
     return 1
   fi
-  if ! git -C "$ROOT" check-ignore -q -- "$_rel" 2>/dev/null; then
-    warn "$_rel is not ignored by git; permissions not applied (add it to .gitignore first)"
+  if [ -n "$_tracked" ]; then
+    warn "$_rel is tracked by git; permissions not applied (untrack it in the repository that owns it)"
     return 1
   fi
-  return 0
-}
+  git -C "$_dir" check-ignore -q -- "$_path" 2>/dev/null && return 0
+  case "$?" in
+    1) warn "$_rel is not ignored by git; permissions not applied (add it to .gitignore first)" ;;
+    *) warn "$_rel could not be verified by Git; permissions not applied (check Git access to the destination)" ;;
+  esac
+  return 1
+)
 
 # do_apply RULE...: merge the rules into $APPLY_FILE under $ROOT.
 # Never fails the run; problems are reported as warnings.
@@ -448,7 +482,7 @@ do_apply() {
   _rel="$APPLY_FILE"
   # From here on, every read and write uses the checked canonical path.
   _file=$(project_target "$_rel") || return 0
-  apply_target_is_personal "$_rel" || return 0
+  apply_target_is_personal "$_file" || return 0
   # One JSON string per argument, in argument order, with argument boundaries
   # kept even for rules that contain a newline (works with jq 1.5, unlike
   # $ARGS.positional).

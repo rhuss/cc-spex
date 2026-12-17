@@ -761,11 +761,22 @@ assert_eq "personal settings.local.json untouched" "$LOCAL_BEFORE" "$(sum "$PROJ
 run_perms migrate
 assert_eq "second run prints nothing" "" "$ERR"
 
+echo "Test: shared settings that resolve to personal settings cannot remove a permission level"
+make_project
+put .claude/settings.local.json "{\"permissions\":{\"defaultMode\":\"bypassPermissions\",\"allow\":$YOLO_JSON}}"
+ln -s settings.local.json "$PROJ/.claude/settings.json"
+BEFORE=$(sum "$PROJ/.claude/settings.local.json")
+run_perms migrate
+assert_eq "personal settings bytes kept" "$BEFORE" "$(sum "$PROJ/.claude/settings.local.json")"
+assert_contains "warning identifies the personal file" "resolves to the personal .claude/settings.local.json" "$ERR"
+assert_not_contains "no Removed line" "Removed:" "$ERR"
+
 echo "Test: migrate removes an exact Standard level, legacy forms included"
 make_project
-put .claude/settings.json '{"permissions":{"allow":["Skill","Bash(specify *)","Bash(*spex-init.sh*)","Bash(*spex-ship-statusline.sh*)"]}}'
+put .claude/settings.json '{"permissions":{"defaultMode":"bypassPermissions","allow":["Skill","Bash(specify *)","Bash(*spex-init.sh*)","Bash(*spex-ship-statusline.sh*)"]}}'
 run_perms migrate
 assert_eq "old Standard list removed" '[]' "$(allow .claude/settings.json)"
+assert_eq "Standard match preserves the mode" "bypassPermissions" "$(jq -r .permissions.defaultMode "$PROJ/.claude/settings.json")"
 assert_contains "Removed line names the level" "Removed: .claude/settings.json permissions: 4 spex standard rules (run /spex:init" "$ERR"
 make_project
 put .claude/settings.json "{\"permissions\":{\"defaultMode\":\"bypassPermissions\",\"allow\":$OLD_YOLO_JSON}}"
@@ -832,6 +843,37 @@ else
   assert_contains "warning" "WARNING: .claude/settings.local.json is tracked by git; permissions not applied" "$ERR"
   assert_not_contains "no configured line" "Permissions configured" "$ERR"
 
+  echo "Test: apply refuses to write when Git cannot verify the destination"
+  for diagnostic in "fatal: cannot inspect repository" "fatal: not a git repository (or any parent): .git"; do
+    make_git_project ".claude/settings.local.json"
+    put .claude/settings.local.json '{"permissions":{"allow":["Read(docs/**)"]}}'
+    mkdir -p "$TMPROOT/bin"
+    printf '#!/bin/sh\nprintf "%%s\\n" "%s" >&2\nexit 128\n' "$diagnostic" > "$TMPROOT/bin/git"
+    chmod +x "$TMPROOT/bin/git"
+    BEFORE=$(sum "$PROJ/.claude/settings.local.json")
+    PATH="$TMPROOT/bin:$PATH" run_perms apply Skill
+    assert_eq "$diagnostic: bytes kept" "$BEFORE" "$(sum "$PROJ/.claude/settings.local.json")"
+    assert_contains "warning" "could not be verified by Git; permissions not applied" "$ERR"
+  done
+
+  echo "Test: apply checks the Git work tree that owns the destination"
+  make_git_project ".claude/"
+  git -C "$PROJ/.claude" init -q
+  put .claude/.gitignore "settings.local.json"
+  put .claude/settings.local.json '{"permissions":{"allow":["Read(docs/**)"]}}'
+  git -C "$PROJ/.claude" add -f settings.local.json
+  BEFORE=$(sum "$PROJ/.claude/settings.local.json")
+  run_perms apply Skill
+  assert_eq "nested tracked settings bytes kept" "$BEFORE" "$(sum "$PROJ/.claude/settings.local.json")"
+  assert_contains "warning" "is tracked by git; permissions not applied" "$ERR"
+
+  echo "Test: apply can create the ignored .claude directory and settings file"
+  make_git_project ".claude/settings.local.json"
+  rmdir "$PROJ/.claude"
+  run_perms apply Skill
+  assert_eq "rule written" '["Skill"]' "$(allow .claude/settings.local.json)"
+  assert_not_contains "no warning" "WARNING" "$ERR"
+
   echo "Test: apply refuses a settings.local.json that git does not ignore"
   make_git_project ""
   run_perms apply --default-mode bypassPermissions "${YOLO[@]}"
@@ -855,8 +897,7 @@ echo "Test: apply refuses a settings.local.json that is a hard link"
 make_project
 mkdir -p "$PROJ/.claude"
 printf '%s' '{"permissions":{"allow":["Read(docs/**)"]}}' > "$TMPROOT/other.json"
-ln "$TMPROOT/other.json" "$PROJ/.claude/settings.local.json"
-if [ "$(stat -c %h "$PROJ/.claude/settings.local.json" 2>/dev/null || echo 1)" -gt 1 ]; then
+if ln "$TMPROOT/other.json" "$PROJ/.claude/settings.local.json"; then
   BEFORE=$(sum "$TMPROOT/other.json")
   run_perms apply --default-mode bypassPermissions "${YOLO[@]}"
   assert_eq "exit code 0" "0" "$RC"
@@ -932,6 +973,9 @@ else
   echo "  PASS: setup.yml passes no legacy Tool(*) rule"; PASS=$((PASS + 1))
 fi
 assert_contains "setup.yml migrate step" 'spex-permissions.sh" migrate' "$(cat "$SETUP_YML")"
+assert_contains "setup prompt names the destination" 'Claude Code permission rules go to .claude/settings.local.json' "$(grep 'prompt: "Requested security' "$SETUP_YML")"
+assert_contains "refresh summary includes removed rules" '`Migrated:`, `Removed:` or `WARNING:`' "$(grep 'Go directly to Step 4' "$SKILL_MD")"
+assert_contains "removed rules trigger restart advice" 'or if any `Migrated:` or `Removed:` line appeared' "$(grep '^Summarize:' "$SKILL_MD")"
 
 # The init rules are anchored to the exact calls the context hook emits, and
 # checked on the files that really ship (setup.yml and the init skill), not on a

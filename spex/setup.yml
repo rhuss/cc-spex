@@ -19,7 +19,7 @@ inputs:
   security:
     type: string
     default: ""
-    prompt: "Requested security (safe, autonomous, yolo, or interactive)"
+    prompt: "Requested security (safe, autonomous, yolo, or interactive). Claude Code permission rules go to .claude/settings.local.json."
   permissions:
     type: string
     default: ""

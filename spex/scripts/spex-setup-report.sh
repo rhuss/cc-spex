@@ -14,7 +14,7 @@
 #     verified or still visible), the legacy spex-detach migration note, and
 #     the notice when an interactive reply was not captured
 #   - the Claude permission messages: `Permissions configured in ...` from
-#     claude-permissions, and the `Migrated: ...` and `WARNING: ...` lines
+#     claude-permissions, and the `Migrated: ...`, `Removed: ...` and `WARNING: ...` lines
 #     from both claude-permissions and migrate-permissions (spec 061)
 #   - for a failed run, the stdout and stderr of the failed step, so the
 #     underlying tool error is visible even when the tool writes it to
