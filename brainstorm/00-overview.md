@@ -34,6 +34,7 @@ Last updated: 2026-12-14
 | 57 | 2026-12-12 | small-change-fast-path | active | - | - |
 | 58 | 2026-12-14 | codex-init-asks-like-claude | active | - | - |
 | 59 | 2026-12-14 | concise-review-writing | active | - | - |
+| 60 | 2026-12-17 | worktree-setup-repair | active | - | [#74](https://github.com/rhuss/cc-spex/issues/74) |
 
 ## Open Threads
 
@@ -136,6 +137,7 @@ Last updated: 2026-12-14
 - Small-change batch landing: one branch with N commits, or N branches? (from #57)
 - Borrow the sizing gate's XS to XL scale for the size check? (from #57)
 - Which PR, comment, and commit authoring points are owned by Spex, and which pass through text from other tools or the repository? (from #59)
+- Add finalize-time repair later as belt-and-braces for cases where hooks do fire? (from #60)
 
 ## Parked Ideas
 
