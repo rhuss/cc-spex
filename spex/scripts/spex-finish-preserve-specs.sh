@@ -8,7 +8,7 @@
 #
 # Usage: spex-finish-preserve-specs.sh <worktree-path> <main-worktree> <feature-dir>
 # Prints PRESERVED <feature-dir>, or PRESERVE_SKIPPED reason=<detach-off|no-spec-dir>.
-# Exit 0 in both cases, 1 if the copy failed, 2 usage.
+# Exit 0 in both cases, 1 if detach detection or copying failed, 2 usage.
 
 WORKTREE="${1:-}"
 MAIN="${2:-}"
@@ -22,8 +22,11 @@ fi
 DETACH="$WORKTREE/.specify/extensions/spex-detach/scripts/spex-detach.sh"
 enabled=false
 if [ -f "$DETACH" ]; then
-  if (cd "$WORKTREE" && sh "$DETACH" is-enabled) >/dev/null 2>&1; then
+  if detail=$( (cd "$WORKTREE" && sh "$DETACH" is-enabled) 2>&1 ); then
     enabled=true
+  elif [ "$?" -ne 1 ] || [ -n "$detail" ]; then
+    printf 'preserve: could not determine whether detach is enabled in %s\n%s\n' "$WORKTREE" "$detail" >&2
+    exit 1
   fi
 fi
 
@@ -39,12 +42,10 @@ if [ ! -d "$SRC" ]; then
 fi
 
 DEST="$MAIN/$FEATURE_DIR"
-mkdir -p "$DEST"
-# --checksum so content changes always transfer, even when size and mtime happen
-# to match; no --delete so files that exist only in main are preserved.
-if rsync -a --checksum "$SRC/" "$DEST/"; then
+. "$(dirname "$0")/spex-copy-tree.sh"
+if spex_copy_tree preserve "$SRC" "$DEST"; then
   echo "PRESERVED $FEATURE_DIR"
   exit 0
 fi
-echo "preserve: copy failed" >&2
+printf 'preserve: copy failed from %s to %s\n' "$SRC" "$DEST" >&2
 exit 1

@@ -7,22 +7,23 @@ PRESERVE="$REPO_ROOT/spex/scripts/spex-finish-preserve-specs.sh"
 
 PASS=0
 FAIL=0
-TMPDIR=""
+TEST_ROOT=""
 
 cleanup() {
-  if [ -n "$TMPDIR" ] && [ -d "$TMPDIR" ]; then
-    rm -rf "$TMPDIR"
+  if [ -n "$TEST_ROOT" ] && [ -d "$TEST_ROOT" ]; then
+    rm -rf "$TEST_ROOT"
   fi
 }
 trap cleanup EXIT
 
 setup() {
-  TMPDIR=$(mktemp -d)
-  WT="$TMPDIR/worktree"
-  MAIN="$TMPDIR/main"
+  TEST_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/spex finish.XXXXXX")
+  WT="$TEST_ROOT/worktree"
+  MAIN="$TEST_ROOT/main"
   mkdir -p "$WT/.specify/extensions/spex-detach/scripts" "$MAIN"
   cat > "$WT/.specify/extensions/spex-detach/scripts/spex-detach.sh" <<'EOF'
 #!/bin/sh
+if [ -n "${DETACH_ERROR:-}" ]; then echo "$DETACH_ERROR" >&2; exit 1; fi
 if [ "$1" = "is-enabled" ]; then exit "${DETACH_RC:-1}"; fi
 exit 0
 EOF
@@ -60,9 +61,10 @@ echo "runbook body" > "$WT/specs/foo/.walkthrough/RUNBOOK.md"
 mkdir -p "$MAIN/specs/foo"
 echo "old spec" > "$MAIN/specs/foo/spec.md"
 echo "keep me" > "$MAIN/specs/foo/local-only.md"
+touch -r "$WT/specs/foo/spec.md" "$MAIN/specs/foo/spec.md"
 OUT=$(DETACH_RC=0 "$PRESERVE" "$WT" "$MAIN" specs/foo)
 assert_contains "prints PRESERVED" "PRESERVED specs/foo" "$OUT"
-assert_eq "existing file updated" "new spec" "$(cat "$MAIN/specs/foo/spec.md")"
+assert_eq "same-size, same-mtime file updated" "new spec" "$(cat "$MAIN/specs/foo/spec.md")"
 assert_eq "new file copied" "new plan" "$(cat "$MAIN/specs/foo/plan.md")"
 assert_eq "relocated runbook copied" "runbook body" "$(cat "$MAIN/specs/foo/.walkthrough/RUNBOOK.md")"
 assert_eq "extra file in main kept" "keep me" "$(cat "$MAIN/specs/foo/local-only.md")"
@@ -91,6 +93,61 @@ setup
 EXIT=0
 "$PRESERVE" "$WT" >/dev/null 2>&1 || EXIT=$?
 assert_eq "missing arguments exit 2" "2" "$EXIT"
+cleanup
+
+echo "=== Test: detach probe failure cannot be mistaken for disabled detach ==="
+setup
+EXIT=0
+OUT=$(DETACH_ERROR="Python unavailable" "$PRESERVE" "$WT" "$MAIN" specs/foo 2>&1) || EXIT=$?
+assert_eq "probe failure exits 1" "1" "$EXIT"
+assert_contains "probe error is reported" "Python unavailable" "$OUT"
+cleanup
+
+echo "=== Test: finish keeps the worktree, branch, and state when spec copying fails ==="
+setup
+git -C "$MAIN" init -q -b main
+printf '%s\n' '/specs/' '/.specify/' > "$MAIN/.gitignore"
+git -C "$MAIN" add .gitignore
+git -C "$MAIN" -c user.name=Test -c user.email=test@example.com -c commit.gpgsign=false commit -qm initial
+git -C "$MAIN" worktree add -q -b feature "$TEST_ROOT/attached"
+cp -a "$WT/." "$TEST_ROOT/attached/"
+WT="$TEST_ROOT/attached"
+mkdir -p "$WT/specs/custom" "$MAIN/specs/custom/spec.md" "$MAIN/.specify/extensions"
+echo "uncommitted spec" > "$WT/specs/custom/spec.md"
+echo "blocks replacing the directory" > "$MAIN/specs/custom/spec.md/blocker"
+echo worktree-state > "$WT/.specify/.spex-state"
+echo main-state > "$MAIN/.specify/.spex-state"
+cp -a "$REPO_ROOT/spex/extensions/spex" "$MAIN/.specify/extensions/spex"
+
+awk '/^### Worktree cleanup after a merge$/ { section=1; next }
+     section && /^```bash$/ { block=1; next }
+     block && /^```$/ { exit }
+     block { print }' "$REPO_ROOT/spex/extensions/spex/commands/speckit.spex.finish.md" > "$TEST_ROOT/finish.sh"
+assert_eq "shipped cleanup block found" "yes" "$([ -s "$TEST_ROOT/finish.sh" ] && echo yes || echo no)"
+
+run_finish_cleanup() {
+  DETACH_RC=0 MAIN_WORKTREE="$MAIN" WORKTREE_PATH="$WT" \
+    CURRENT_BRANCH=feature FEATURE_DIR=specs/custom SHIP_STATE_FILE="$WT/.specify/.spex-state" \
+    bash "$TEST_ROOT/finish.sh"
+}
+
+EXIT=0
+OUT=$(run_finish_cleanup 2>&1) || EXIT=$?
+assert_eq "finish stops on copy failure" "1" "$EXIT"
+assert_contains "finish reports the retained worktree" "Worktree kept at $WT" "$OUT"
+assert_eq "uncopied spec remains" "uncommitted spec" "$(cat "$WT/specs/custom/spec.md")"
+assert_eq "worktree state remains" "worktree-state" "$(cat "$WT/.specify/.spex-state")"
+assert_eq "main state remains" "main-state" "$(cat "$MAIN/.specify/.spex-state")"
+assert_eq "local feature branch remains" "yes" "$(git -C "$MAIN" show-ref --verify --quiet refs/heads/feature && echo yes || echo no)"
+
+rm "$MAIN/specs/custom/spec.md/blocker"
+rmdir "$MAIN/specs/custom/spec.md"
+EXIT=0
+OUT=$(run_finish_cleanup 2>&1) || EXIT=$?
+assert_eq "finish succeeds when the copy can complete" "0" "$EXIT"
+assert_eq "spec preserved before removal" "uncommitted spec" "$(cat "$MAIN/specs/custom/spec.md")"
+assert_eq "worktree removed" "no" "$([ -e "$WT" ] && echo yes || echo no)"
+assert_eq "main state cleaned" "no" "$([ -e "$MAIN/.specify/.spex-state" ] && echo yes || echo no)"
 cleanup
 
 # ─── Summary ───

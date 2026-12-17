@@ -438,32 +438,10 @@ Assisted-By: 🤖 Claude Code"
 Assisted-By: 🤖 Claude Code" 2>&1
 fi
 cd "$MAIN_WORKTREE"
-```
-
-Then clean up state files in BOTH locations:
-```bash
-rm -f "$WORKTREE_PATH/.specify/.spex-state"
-rm -f "$MAIN_WORKTREE/.specify/.spex-state"
-if [ -n "${SHIP_STATE_FILE:-}" ] && [ -f "$SHIP_STATE_FILE" ]; then
-  rm -f "$SHIP_STATE_FILE"
-fi
-STATE_CLEANED=true
 ACTION_TAKEN="merge"
-
-# Preserve spec artifacts back to the main checkout before removing the worktree.
-# In detach mode the spec dir is git-excluded and exists only in the worktree, so
-# nothing else copies it back; this guards against losing it (FR-039). No-op when
-# detach is off.
-PRESERVE=".specify/extensions/spex/scripts/spex-finish-preserve-specs.sh"
-[ -f "$PRESERVE" ] || PRESERVE="spex/scripts/spex-finish-preserve-specs.sh"
-# Use the Phase 0-resolved FEATURE_DIR (the spec dir finish actually operated on),
-# not a re-derived specs/$CURRENT_BRANCH, so preservation never misses the dir when
-# the spec directory name differs from the branch name.
-"$PRESERVE" "$WORKTREE_PATH" "$MAIN_WORKTREE" "${FEATURE_DIR:-specs/$CURRENT_BRANCH}" || true
-
-git worktree remove "$WORKTREE_PATH" 2>&1
-git branch -d "$CURRENT_BRANCH" 2>&1 || git branch -D "$CURRENT_BRANCH" 2>&1
 ```
+
+Continue with **Worktree cleanup after a merge** below.
 
 **If NOT in a worktree:**
 
@@ -534,7 +512,7 @@ else
 fi
 ```
 
-Then handle worktree cleanup (same prompt-before-cleanup pattern as Option A, including the spec-preservation step with `spex-finish-preserve-specs.sh` before any `git worktree remove`).
+After a successful PR merge, use **Worktree cleanup after a merge** below if the feature has a worktree. Use Phase 2's `REPO_ROOT` as `WORKTREE_PATH`.
 
 ### Option C: Push Clean PR Branch
 
@@ -584,9 +562,35 @@ When ready to land:
   /speckit-spex-finish    Run again to merge
 ```
 
+### Worktree cleanup after a merge
+
+Use this block after Option A or B merges a feature that has a worktree. On failure, stop and report the path of the retained worktree. Leave the local branch and state in place if preservation fails, and skip Phase 6 and post-completion hooks.
+
+```bash
+cd "$MAIN_WORKTREE" || exit 1
+
+# In detach mode the spec exists only on disk. Use Phase 0's resolved path
+# so a spec directory named differently from its branch is still preserved.
+PRESERVE=".specify/extensions/spex/scripts/spex-finish-preserve-specs.sh"
+[ -f "$PRESERVE" ] || PRESERVE="spex/scripts/spex-finish-preserve-specs.sh"
+if ! sh "$PRESERVE" "$WORKTREE_PATH" "$MAIN_WORKTREE" "${FEATURE_DIR:-specs/$CURRENT_BRANCH}"; then
+  printf 'ERROR: Could not preserve the specs. Worktree kept at %s. Fix the copy error before removing it.\n' "$WORKTREE_PATH" >&2
+  exit 1
+fi
+
+rm -f "$WORKTREE_PATH/.specify/.spex-state"
+git worktree remove "$WORKTREE_PATH" || exit 1
+git branch -d "$CURRENT_BRANCH" 2>&1 || git branch -D "$CURRENT_BRANCH" 2>&1
+rm -f "$MAIN_WORKTREE/.specify/.spex-state"
+if [ -n "${SHIP_STATE_FILE:-}" ] && [ -f "$SHIP_STATE_FILE" ]; then
+  rm -f "$SHIP_STATE_FILE"
+fi
+STATE_CLEANED=true
+```
+
 ## Phase 6: State and Status Line Cleanup
 
-After executing any option, handle the state file. Skip if already cleaned during worktree removal (Option A sets `STATE_CLEANED=true`):
+After a successful action, handle the state file. Skip if worktree cleanup already set `STATE_CLEANED=true`:
 
 ```bash
 if [ "${STATE_CLEANED:-false}" != "true" ]; then
