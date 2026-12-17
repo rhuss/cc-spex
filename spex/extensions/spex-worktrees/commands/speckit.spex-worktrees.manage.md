@@ -423,18 +423,18 @@ It changes nothing and does not fetch: it reads what the last fetch recorded. Th
 ```
 
 - `reasons`: `merged` (branch tip is reachable from the default branch), `upstream-gone` (the remote branch was deleted after the last fetch, often a squash merge, which `merged` cannot see), `detached-merged` (detached `HEAD` reachable from the default branch). A branch can have both of the first two.
-- `origin`: `spex` for a worktree spex created or a feature branch (`NNN-`, timestamp), `other` for an agent worktree (`.claude/worktrees/agent-*`) or one made by hand, for any branch name.
+- `origin`: `spex` when the worktree carries Spex's finalization marker. `other` means Spex creation could not be verified, regardless of the branch name.
 - `ahead`: commits on the branch that are not in the default branch. For `upstream-gone` this can be above zero, because a squash merge leaves the original commits behind.
 
 The report never lists the main checkout, the worktree this session runs in, locked worktrees, or a detached `HEAD` with commits on no branch. Do not offer anything that is not in the report, and do not offer to force it.
 
 ### Step 2: Handle stale worktrees
 
-Handle `STALE` records one at a time, with a confirmation for each. Name the reason, and for `origin` `other` say that spex did not create it:
+Handle `STALE` records one at a time, with a confirmation for each. Name the reason. For `origin` `other`, say that there is no Spex creation record:
 
 ```
 Worktree .claude/worktrees/agent-a1b2 (detached HEAD) is merged into main.
-It was not created by spex. Remove the worktree? (yes/no)
+It has no Spex creation record. Remove the worktree? (yes/no)
 ```
 
 For `upstream-gone` with `ahead` above zero, add `N commits are not in main (a squash merge leaves them behind)`.
@@ -451,14 +451,24 @@ git worktree remove '<path>'
 
 Never add `--force` for a worktree whose `origin` is `other`. If git refuses, show its message and stop for that worktree.
 
-A worktree with `origin` `spex` may hold untracked configuration that `prepare` copied in (`.claude/`, `.specify/`) when the project does not gitignore it, and a plain `git worktree remove` refuses for that reason. The report only says `STALE` (not `DIRTY`) for such a worktree when everything untracked in it is that copied configuration, so it is the one case where `--force` is acceptable: retry with `git worktree remove --force '<path>'` only after plain removal was refused, and only for a `STALE` record with `origin` `spex`.
+Git can refuse plain removal when `prepare` copied untracked configuration into a worktree. After a refusal for that reason, run `"$WORKTREE_SCRIPT" stale` again from the main checkout. Retry only if the same worktree still has a `STALE` record with `origin` `spex`. Run the guard and retry together so the worktree's own Git directory must still contain both Spex's finalization marker and its record of copied files:
+
+```bash
+WT='<path>'
+if ! WT_GIT_DIR=$(git -C "$WT" rev-parse --absolute-git-dir) ||
+   [ ! -f "$WT_GIT_DIR/spex-finalized" ] || [ ! -f "$WT_GIT_DIR/spex-prepared-files" ]; then
+  echo "Cannot verify Spex creation and copied files for $WT; worktree kept." >&2
+  exit 1
+fi
+git worktree remove --force "$WT"
+```
 
 ### Step 3: Delete the branch
 
 After the worktree is removed:
 
 - `origin` `spex`: delete the branch with `git branch -d '<branch>'`. If that refuses (an `upstream-gone` branch after a squash merge is not merged in git's eyes), show the `ahead` count and ask before using `git branch -D`.
-- `origin` `other` (agent or hand-made worktree): do not delete the branch with the worktree. Ask separately, "Also delete branch '<branch>'?", and use `git branch -d` first and `-D` only after a second confirmation. A detached worktree has no branch to ask about.
+- `origin` `other`: keep the branch when removing the worktree. Ask separately, "Also delete branch '<branch>'?", and use `git branch -d` first and `-D` only after a second confirmation. A detached worktree has no branch to ask about.
 
 ### Step 4: Handle Pending Worktrees
 

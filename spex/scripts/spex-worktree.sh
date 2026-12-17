@@ -510,8 +510,8 @@ worktree_is_dirty() {
 #   upstream-gone   the branch had an upstream and the last fetch recorded it
 #                   as deleted (the usual trace of a squash merge)
 #   detached-merged detached HEAD, reachable from the default branch
-# origin is `spex` for a worktree this script created (or a feature branch)
-# and `other` for anything else, such as an agent or a hand-made worktree.
+# origin is `spex` when the worktree has a Spex finalization marker, and
+# `other` when its creation by Spex cannot be verified.
 # ahead is the number of commits that are on no part of the default branch.
 # Never reported: the current worktree, locked or missing ones, the default
 # branch, and worktrees prepare has not finalized (cleanup handles those).
@@ -543,7 +543,7 @@ stale_entry() {
   [ -n "$reasons" ] || return 0
 
   origin="other"
-  if created_by_prepare "$real" || { [ -n "$branch" ] && is_feature_branch "$branch"; }; then
+  if [ -f "$gd/$MARKER_FINALIZED" ]; then
     origin="spex"
   fi
   ahead=$(git rev-list --count "$tip..$head" 2>/dev/null || echo "?")

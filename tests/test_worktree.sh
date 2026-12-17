@@ -1306,12 +1306,12 @@ WT_BEFORE=$(wt_count)
 run_wt "$REPO" stale
 assert_eq "exit code" "0" "$RC"
 assert_eq "status line counts" "WORKTREE_STALE count=5 dirty=1 default=main" "$(status_line)"
-assert_eq "merged NNN branch" "STALE${TAB}004-merged${TAB}merged${TAB}spex" "$(stale_summary "$WTS/004-merged")"
+assert_eq "manually created NNN worktree is not Spex-owned" "STALE${TAB}004-merged${TAB}merged${TAB}other" "$(stale_summary "$WTS/004-merged")"
 assert_eq "merged fix/... branch" "STALE${TAB}fix/typo${TAB}merged${TAB}other" "$(stale_summary "$WTS/fix-typo")"
 assert_eq "upstream gone, not merged" "STALE${TAB}gone-branch${TAB}upstream-gone${TAB}other" "$(stale_summary "$WTS/gone")"
 assert_eq "detached HEAD reachable from main" "STALE${TAB}(detached)${TAB}detached-merged${TAB}other" "$(stale_summary "$WTS/det-merged")"
-assert_eq "merged but dirty is reported as dirty" "DIRTY${TAB}005-dirty${TAB}merged${TAB}spex" "$(stale_summary "$WTS/005-dirty")"
-assert_eq "current worktree is listed when run from main" "STALE${TAB}008-current${TAB}merged${TAB}spex" "$(stale_summary "$WTS/008-current")"
+assert_eq "merged but dirty is reported as dirty" "DIRTY${TAB}005-dirty${TAB}merged${TAB}other" "$(stale_summary "$WTS/005-dirty")"
+assert_eq "current worktree is listed when run from main" "STALE${TAB}008-current${TAB}merged${TAB}other" "$(stale_summary "$WTS/008-current")"
 assert_eq "unmerged branch not reported" "" "$(stale_record "$WTS/wip")"
 assert_eq "detached HEAD with its own commit not reported" "" "$(stale_record "$WTS/det-unique")"
 assert_eq "new empty branch not reported" "" "$(stale_record "$WTS/007-fresh")"
@@ -1326,7 +1326,7 @@ echo "Test: stale report never offers the worktree the session runs in"
 run_wt "$WTS/008-current" stale
 assert_eq "exit code" "0" "$RC"
 assert_eq "current worktree not reported" "" "$(stale_record "$WTS/008-current")"
-assert_eq "other stale worktrees still reported" "STALE${TAB}004-merged${TAB}merged${TAB}spex" "$(stale_summary "$WTS/004-merged")"
+assert_eq "other stale worktrees still reported" "STALE${TAB}004-merged${TAB}merged${TAB}other" "$(stale_summary "$WTS/004-merged")"
 assert_eq "main checkout not reported from a worktree" "" "$(stale_record "$REPO")"
 
 echo "Test: create prints a notice (no prompt, nothing removed), one line each up to three"
@@ -1376,7 +1376,13 @@ CLEANUP_SECTION=$(sed -n '/^## Action: Cleanup/,/^## Worktree Context for Downst
 assert_contains "cleanup calls the stale subcommand" '"$WORKTREE_SCRIPT" stale' "$CLEANUP_SECTION"
 assert_not_contains "cleanup has no branch --merged command" 'git branch --merged "' "$CLEANUP_SECTION"
 assert_not_contains "cleanup has no NNN- branch filter" "[0-9]{3}-" "$CLEANUP_SECTION"
-assert_not_contains "cleanup never forces a plain removal" "git worktree remove --force '<path>'" "$(printf '%s\n' "$CLEANUP_SECTION" | sed -n '/^### Step 2/,/^### Step 3/p' | grep -v 'retry with')"
+# Execute the retry block as shipped, replacing only its path placeholder.
+FORCE_RETRY=$(printf '%s\n' "$CLEANUP_SECTION" | awk '
+  /^WT=/ { print "WT=$1"; inblock=1; next }
+  inblock && /^```/ { exit }
+  inblock { print }
+')
+assert_contains "guarded retry block found" 'git worktree remove --force "$WT"' "$FORCE_RETRY"
 
 echo "Test: stale never fetches or touches the network"
 assert_eq "script has no fetch, pull or remote update" "0" "$(grep -cE 'git (-C [^ ]+ )?(fetch|pull|remote update)' "$WT_SCRIPT" || true)"
@@ -1407,6 +1413,36 @@ assert_file "worktree still there after the refused removal" "$FINAL"
 echo "notes" > "$FINAL/notes.txt"
 run_wt "$REPO" stale
 assert_eq "a new untracked file makes it dirty" "DIRTY${TAB}057-x${TAB}merged${TAB}spex" "$(stale_summary "$FINAL")"
+
+echo "Test: a manually created NNN worktree cannot take the force-removal retry"
+WTS="$TMPROOT/manual"
+mkdir -p "$WTS"
+add_stale_wt 058-manual 058-manual
+git -C "$REPO" merge -q --no-ff -m "merge manual worktree" 058-manual
+MANUAL="$WTS/058-manual"
+run_wt "$REPO" stale
+assert_eq "clean manual worktree is listed without Spex provenance" "STALE${TAB}058-manual${TAB}merged${TAB}other" "$(stale_summary "$MANUAL")"
+RETRY_RC=0
+RETRY_OUT=$(cd "$REPO" && bash -c "$FORCE_RETRY" cleanup "$MANUAL" 2>&1) || RETRY_RC=$?
+assert_ne "retry refuses the unmarked worktree" "0" "$RETRY_RC"
+assert_contains "retry explains the refusal" "Cannot verify Spex creation" "$RETRY_OUT"
+assert_file "manual worktree still exists" "$MANUAL/058-manual.txt"
+
+echo "Test: finalized Spex worktree can retry with the copied-file record"
+rm "$FINAL/notes.txt"
+run_wt "$REPO" stale
+assert_eq "fresh report verifies the Spex worktree is stale" "STALE${TAB}057-x${TAB}merged${TAB}spex" "$(stale_summary "$FINAL")"
+FINAL_GIT_DIR=$(git -C "$FINAL" rev-parse --absolute-git-dir)
+mv "$FINAL_GIT_DIR/spex-prepared-files" "$TMPROOT/copied-files"
+RETRY_RC=0
+(cd "$REPO" && bash -c "$FORCE_RETRY" cleanup "$FINAL") >/dev/null 2>&1 || RETRY_RC=$?
+assert_ne "retry refuses a marked worktree without its copied-file record" "0" "$RETRY_RC"
+assert_file "finalized worktree still exists without the record" "$FINAL"
+mv "$TMPROOT/copied-files" "$FINAL_GIT_DIR/spex-prepared-files"
+RETRY_RC=0
+(cd "$REPO" && bash -c "$FORCE_RETRY" cleanup "$FINAL") || RETRY_RC=$?
+assert_eq "retry succeeds with proof and the copied-file record" "0" "$RETRY_RC"
+assert_eq "verified worktree removed" "no" "$([ -e "$FINAL" ] && echo yes || echo no)"
 
 # ===========================================================================
 
