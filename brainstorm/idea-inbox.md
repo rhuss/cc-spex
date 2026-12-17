@@ -76,15 +76,6 @@ _Review-related ideas (goal-alignment-skip-behavior, spec-completeness, platform
 
 > `--no-git` already avoids the expensive fingerprint path, so this is Python startup latency, not git latency. For a per-render hot path consider parsing the runbook status inline with jq/awk, or caching the walkthrough segment keyed by the runbook's mtime so Python runs only when the file changed.
 
-### openspec-style-proposal-short-run
-
-- **Source**: conversation (morning-paper Context Engineering signal, 2026-10-14)
-- **Date**: 2026-10-14
-- **Reference**: future brainstorm
-- **Summary**: Add a lightweight `propose` short-run inspired by OpenSpec's delta-proposal model (propose -> apply -> archive), as a fast path for small changes against an existing spec, alongside the current full-spec governance pipeline.
-
-> OpenSpec (Fission-AI) treats SDD as small change proposals moving through a propose/apply/archive state machine, each describing only the delta against current behavior, no full spec per change. That wins on brownfield work where authoring and maintaining a complete spec is expensive. spex today is full-spec/governance-heavy (brainstorm -> specify -> plan -> implement, flow-state gated), which is the Spec Kit end of the spectrum. The idea: a `propose` command that starts a short run, captures the delta against the current spec, generates a minimal change proposal (not a full spec), runs a trimmed gate set, then `apply` (fold the delta into the canonical spec) and `archive` the proposal. The two modes are complementary: heavy pipeline for features, short-run for deltas. Open questions: where the canonical "current spec" lives and how `apply` reconciles overlapping proposals; whether proposals get their own flow-state lane; keeping the short-run and the full pipeline from drifting in command vocabulary (cf. 038-neutral-command-vocab). The unsolved part of the delta model generally is reconciliation: an append-only changelog of intent eventually needs a materialized current-state view, same tension as CRD/API schema evolution. See Obsidian insight `openspec-delta-proposal-model`.
-
 ### preserve-detach-error-handling
 
 - **Source**: deep-review
@@ -354,3 +345,21 @@ _Review-related ideas (goal-alignment-skip-behavior, spec-completeness, platform
 - **Summary**: spex/docs/help.md and spex/extensions/spex/docs/help.md are maintained as near-duplicates and have already drifted on command naming.
 
 > The flow-back/analyze content is now duplicated across both. Consider single-sourcing to prevent further drift.
+
+### extension-skill-resources
+
+- **Source**: conversation
+- **Date**: 2026-11-30
+- **Reference**: spec-kit 1.4.3, github/spec-kit#5383
+- **Summary**: Use spec-kit's per-command `resources` in `extension.yml` so generated spex skills carry their scripts and references as skill-relative files instead of pointing into `.specify/extensions/<id>/`.
+
+> Since spec-kit 1.4.3 an extension command can declare `resources` (explicit files or gitignore-style globs) in `extension.yml`. When the command is rendered as an agent skill, the matched files are copied into the generated skill directory and the skill references them by skill-relative path. Copy mode does no path rewriting, so command bodies would have to be authored with skill-relative paths. spex commands reference `.specify/extensions/` heavily (ship.md 13 times, submit.md and finish.md 9 each, phase-manager.md 8, brainstorm.md 8). Open questions: does copying duplicate shared scripts across many skills, how does this interact with non-skill outputs (Codex TOML, markdown commands keep the old rewriting), and what minimum spec-kit version would spex then need. Related: brainstorm/attic/33-extension-local-scripts.md.
+
+### workflow-step-reasoning-effort
+
+- **Source**: conversation
+- **Date**: 2026-11-30
+- **Reference**: spec-kit 1.3.3/1.4.0, github/spec-kit#5248, github/spec-kit#5249
+- **Summary**: Use spec-kit's per-step `reasoning_effort` workflow setting (mapped to Claude Code `--effort`, Codex `model_reasoning_effort`) to tune effort per phase in ship and the setup workflow.
+
+> Workflow `command` and `prompt` steps can set `reasoning_effort` (and `context_size`), with `workflow.reasoning_effort` as default; step value wins, an expression resolving to empty unsets it. For Claude Code it maps to `--effort` (low/medium/high/xhigh/max); `context_size` is not mapped for Claude Code and fails the step. An integration that does not declare the setting fails the step instead of ignoring it, which matters for harness-agnostic spex. Idea: higher effort for specify/plan/review gates, lower for mechanical steps like tasks or flow-state updates. Needs a check of where spex actually dispatches through spec-kit workflows versus in-session commands.

@@ -1,6 +1,6 @@
 # cc-spex
 
-![Version](https://img.shields.io/badge/version-6.2.2-blue)
+![Version](https://img.shields.io/badge/version-6.4.0-blue)
 ![License](https://img.shields.io/badge/license-Apache%202.0-green)
 ![Claude Code](https://img.shields.io/badge/Claude%20Code-Plugin-purple)
 [![Builds on Superpowers](https://img.shields.io/badge/builds%20on-Superpowers-orange)](https://github.com/obra/superpowers)
@@ -223,20 +223,22 @@ codex plugin add cc-spex@cc-spex
 Then, in a Codex session inside your project:
 
 ```text
-$cc-spex-init
+$cc-spex-init                                          # asks about extensions and security
+$cc-spex-init --refresh                                # re-applies the stored choice, asks nothing
 $cc-spex-init --extensions all --security autonomous
-$cc-spex-init --extensions spex-gates,spex-teams
+$cc-spex-init --extensions spex-gates,spex-teams       # asks only about security
 ```
 
 | Option | Values | Default |
 |--------|--------|---------|
 | `--integration` | `codex`, `claude`, `opencode`, `auto` | `codex` |
-| `--extensions` | `recommended`, `all`, `interactive`, or `NAME,NAME` | `recommended` |
-| `--security` | `safe`, `autonomous`, `yolo`, `interactive` | `safe` |
+| `--extensions` | `recommended`, `all`, `interactive`, or `NAME,NAME` | asks |
+| `--security` | `safe`, `autonomous`, `yolo`, `interactive` | asks |
+| `--refresh`, `--update` | (no value) | off |
 
-The `--extensions` and `--security` defaults apply only to a project without `.specify/spex.json`. When the declaration exists, `$cc-spex-init` without options re-applies the stored selection and security unchanged (it names the stored security level before it runs); pass an option to change it. `$cc-spex-init` always sets the declaration's `harness` to `codex`. The `interactive` values currently apply `recommended` and `safe` with a notice, because spec-kit's prompt step does not return the reply; pass an explicit list or level instead. The spex source is taken from `SPEX_SOURCE` when set, from `./spex` when you run it inside the cc-spex repository, and from the installed plugin otherwise. Start a new Codex session after init so the generated `$speckit-*` skills are discovered, then try `$speckit-spex-help`.
+A plain `$cc-spex-init` asks which extensions to enable and which security level to use, like `/spex:init` in Claude Code, whether or not the project already has `.specify/spex.json`. An `--extensions` or `--security` option answers its question (`interactive` means "ask"). `$cc-spex-init --refresh` (or `--update`) asks nothing and re-applies the stored selection and security from `.specify/spex.json`, or `recommended` and `safe` without one; it names the stored security level before it runs. In Codex, `--update` does not upgrade the `specify` CLI. For scripted or unattended runs (for example `codex exec`), pass `--refresh`, or both `--extensions` and `--security`, so no question is asked. `$cc-spex-init` always sets the declaration's `harness` to `codex`. The spex source is taken from `SPEX_SOURCE` when set, from `./spex` when you run it inside the cc-spex repository, and from the installed plugin otherwise. Start a new Codex session after init so the generated `$speckit-*` skills are discovered, then try `$speckit-spex-help`.
 
-To update later, run `codex plugin marketplace upgrade cc-spex` and re-run `$cc-spex-init` in your projects.
+To update later, run `codex plugin marketplace upgrade cc-spex` and run `$cc-spex-init --refresh` in your projects (or a plain `$cc-spex-init` to choose again).
 
 #### Ship progress in Codex
 
@@ -404,7 +406,7 @@ specify extension enable spex-teams       # Re-enable an extension (until the ne
 Extension state is tracked in `.specify/extensions/.registry`. spex cannot see
 manual `specify extension` toggles, so they do not update `.specify/spex.json`.
 In a project with a declaration, the next refresh (setup without inputs,
-`$cc-spex-init`, or `/spex:init --refresh`) resets manually toggled spex
+`$cc-spex-init --refresh`, or `/spex:init --refresh`) resets manually toggled spex
 extensions to the declared selection and names each change. To change the
 selection for good, re-run setup with it:
 
@@ -427,6 +429,17 @@ Other rules and settings stay untouched, and each changed file is reported
 with a `Migrated:` line. The YOLO permission level now writes the bare names
 directly.
 
+Every init run also protects project edits to the core spec-kit templates.
+`specify init --force` rewrites `.specify/templates/*.md` with the stock
+versions, so spex first compares each core template with the hash spec-kit
+recorded in `.specify/integrations/*.manifest.json`. An edited template is
+copied to `.specify/templates/overrides/<name>.md` and reported with a
+`Preserved:` line. spec-kit reads `overrides/` before the core templates and
+never writes there, so the customization keeps applying after the refresh.
+Commit the override. If an override already exists and differs from the edited
+core template, init stops before changing anything and names the file. Keep
+project-specific templates in `overrides/` from the start.
+
 ## Commands Reference
 
 ### Workflow Commands
@@ -446,7 +459,7 @@ Codex invokes generated skills with `$` (for example, `$speckit-plan`).
 | `/speckit-clarify` | Clarify underspecified areas of a spec |
 | `/speckit-analyze` | Check consistency across spec artifacts |
 | `/speckit-checklist` | Generate a quality validation checklist |
-| `/speckit-taskstoissues` | Convert tasks to GitHub issues |
+| `/speckit-github-taskstoissues` | Convert tasks to GitHub issues (spec-kit `github` extension, no longer in core since spec-kit 1.3.0) |
 
 ### Spex Extension Commands
 
@@ -748,7 +761,7 @@ make test-codex-plugin   # Test the bundled Codex plugin and $cc-spex-init boots
 make test-apply-extensions  # Test exact extension selection
 make test-install      # Integration test: install from local marketplace
 make test-install-remote  # Integration test: install from GitHub marketplace
-make release           # Full release: validate, update marketplace.json, tag, push, bump to dev
+make release           # Full release: validate, update marketplace.json, tag, push, bump to dev, reinstall
 ```
 
 The release process is fully automated via `make release`:
@@ -758,6 +771,7 @@ The release process is fully automated via `make release`:
 3. Commits, creates a git tag `vX.Y.Z`, and pushes
 4. Creates a GitHub release with auto-generated notes
 5. Bumps `VERSION` to the next dev version (`X.Y.{Z+1}-dev`), commits, and pushes
+6. Reinstalls the plugin from the local checkout (the `test-install` step removes it during its cleanup)
 
 The `VERSION` file at the repository root is the single source of truth for the project version. Between releases, it contains a `-dev` suffix (e.g., `5.9.1-dev`).
 

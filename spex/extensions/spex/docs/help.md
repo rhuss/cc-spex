@@ -62,7 +62,8 @@ SPEC-KIT COMMANDS (core workflow)
                        NOTE: After an evolve, findings about SUPERSEDED/
                        RETIRED items or their completed tasks are expected
                        and not actionable.
-  /speckit-taskstoissues  Convert tasks into GitHub issues
+  /speckit-github-taskstoissues  Convert tasks into GitHub issues
+                       (spec-kit github extension: specify extension add github)
   /speckit-constitution   Create or update project constitution
 
 
@@ -189,8 +190,9 @@ spex COMMANDS (helpers and configuration)
                                 --extensions recommended|all|interactive|NAME,NAME
                                 --security safe|autonomous|yolo|interactive
                                 --integration codex|claude|opencode|auto (default codex)
-                                Defaults (recommended, safe) apply only without
-                                .specify/spex.json; otherwise the stored choice is reused
+                                --refresh|--update
+                                Asks about extensions and security (like /spex:init);
+                                --refresh or --update reuses .specify/spex.json
   /speckit-spex-worktrees-manage  List active worktrees, finish, or cleanup merged ones
   /speckit-spex-brainstorm    Rough idea into formal spec (interactive dialogue)
                                 Checks brainstorm/idea-inbox.md for review seeds

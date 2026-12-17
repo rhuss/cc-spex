@@ -1,6 +1,6 @@
 # Brainstorm Overview
 
-Last updated: 2026-11-03
+Last updated: 2026-12-14
 
 ## Sessions
 
@@ -30,6 +30,10 @@ Last updated: 2026-11-03
 | 53 | 2026-11-01 | evolve-converge-cascade | active | - | - |
 | 54 | 2026-11-02 | detach-mode-at-init | active (revisited 2026-11-04) | 060 (bug fix part) | - |
 | 55 | 2026-11-03 | permission-rule-modernize | active | - | - |
+| 56 | 2026-11-11 | implement-model-override | active | - | - |
+| 57 | 2026-12-12 | small-change-fast-path | active | - | - |
+| 58 | 2026-12-14 | codex-init-asks-like-claude | active | - | - |
+| 59 | 2026-12-14 | concise-review-writing | active | - | - |
 
 ## Open Threads
 
@@ -119,6 +123,19 @@ Last updated: 2026-11-03
 - Where should the permission migration live: spex-init.sh refresh path or a reusable helper for #62? (from #55)
 - Should the permission migration touch user-level ~/.claude/settings.json? (from #55)
 - Should Read stay in the YOLO allow list at all? (from #55)
+- Does Claude Code pass a non-Claude model ID in agent frontmatter through to the router unchanged? (from #56)
+- Can a Codex agent role select a model or provider outside the default available-models list? (from #56)
+- Should standalone `/speckit-implement` also use the implementer model, or only ship? (from #56)
+- Implementer config schema: per-harness models, or shared default plus overrides? (from #56)
+- Should the generated implementer agent carry extra guardrails for weaker models? (from #56)
+- Small-change command name: `small` or `quick`, fitting the neutral vocabulary (from #57)
+- Which extension owns the small-change command (from #57)
+- Small-change reviewer: review-code without deep review, or a new single-agent prompt? (from #57)
+- Small-change run when the project has no detectable test command (from #57)
+- Do verify, review-code, finish, walkthrough, detach work on a spec.md-only folder; what do analyze/converge/evolve do? (from #57)
+- Small-change batch landing: one branch with N commits, or N branches? (from #57)
+- Borrow the sizing gate's XS to XL scale for the size check? (from #57)
+- Which PR, comment, and commit authoring points are owned by Spex, and which pass through text from other tools or the repository? (from #59)
 
 ## Parked Ideas
 

@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Boolean settings set to `false` are honoured** ([#56](https://github.com/rhuss/cc-spex/issues/56)). Config reads used `yq -r '.key // true'`, and `//` treats `false` like a missing key, so `copilot: false`, `coderabbit: false` and `codex: false` in `deep-review-config.yml` were ignored, as were `labels.enabled: false` (spex-collab) and `implement.test_between_tasks` / `implement.review_checkpoints` (ship). A per-stage `auto_commit.<stage>.enabled: false` also fell through to `auto_commit.default`. Each key is now read plainly and accepts true/yes/on and false/no/off in any letter case; any other value silently uses the default. When a config file exists but `yq` is missing (or the deep-review config is not valid YAML), one line says so and tells you how to install `yq`, and the four core extensions list `yq` as an optional tool. Covered by `tests/test_config_booleans.sh` (`make test-config-booleans`).
+
+## [6.4.0] - 2026-12-16
+
+### Changed
+
+- **Codex `$cc-spex-init` asks like `/spex:init`.** A plain run now asks which quality and workflow extensions to enable and which security level to use (Safe, Autonomous, YOLO), in one message, and shows the stored selection when `.specify/spex.json` exists. An `--extensions` or `--security` option answers its question. When the stored selection is shown, `keep` reuses the extensions or security level of that group, and a reply that says nothing for an asked question never counts as "none" (only an explicit `none` empties a group). `$cc-spex-init --refresh` (or `--update`) asks nothing and re-applies the stored selection, which is what every run did before.
+
+- **Extensions declare spec-kit >= 1.0.0.** All seven spex extensions required `>=0.5.2` in `extension.yml`, below the 1.0.0 floor that `/spex:init` already enforces. The manifests now match it.
+
+- **taskstoissues points at the spec-kit github extension.** spec-kit 1.3.0 removed taskstoissues from core; the docs now reference `/speckit-github-taskstoissues` from the github extension.
+
+- Synced with Superpowers 7.0.2 (@22f0b46): adapted the brainstorming tuning into `brainstorm`. It asks a question only when the answer would change what gets built and nothing already answers it, and otherwise states its call as a proposal you can correct. It asks why you want something first (openly, with nothing to pick from), and once it knows, it sketches nameable choices with their trade-offs and a recommendation instead of asking a bare "which one?". It goes looking in the codebase on its own and says what it found, sketches things you will look at in text, never reopens what you already decided, and, when nothing is open, ends its first message with a short design for you to approve. Inbox seeds, related brainstorms, issue creation and next steps are still your choices (see `docs/sync-reports/sync-2026-11-30.md`).
+
+### Fixed
+
+- **detach and finish read archive config with the Homebrew yq** ([#70](https://github.com/rhuss/cc-spex/issues/70)). `yq_read` built `<key> // empty`, a jq-only expression that the Go yq (mikefarah, the Homebrew yq) rejects, and treated the failure as an unset value, so archive reported "No archive path configured" and finish and brainstorm used the same expression and silently skipped archiving. `yq_read` now reads the plain key and treats `null` as unset, prints a warning with yq's error when yq fails, compares `archive.auto_commit` case-insensitively (true/yes/on), and the command docs use `.archive.path | select(. != null)`, which works with both yq flavors.
+
+## [6.3.0] - 2026-11-23
+
+### Added
+
+- **Evolve keeps task history when specs change.** After implementation, `/speckit-spex-evolve` records accepted spec and plan changes with SUPERSEDED/RETIRED markers and dated revision notes, then hands off to the append-only `/speckit-converge` instead of regenerating `plan.md` and `tasks.md`, so completed tasks survive spec evolution. Evolve never edits `tasks.md` itself and never reruns plan/tasks for a feature with completed tasks. Spec amendments reset clarify, review and runbook results that no longer apply, and review-code and verify assess live spec items only. Finish can skip a drafted runbook and mark it done, recording every step as skipped.
+
+### Fixed
+
+- **Project edits to core spec-kit templates survive a refresh.** `specify init --force` (run by init, `--refresh`, `--update` and the setup workflow) rewrote `.specify/templates/*.md` with the stock versions, dropping project customizations. Before every init, edited core templates are now copied to `.specify/templates/overrides/`, which spec-kit resolves first and never writes. When an edited template conflicts with an existing override, init stops before changing anything.
+- **The verify reminder only shows for a feature in progress.** The pre-commit reminder fired on every `git commit` in a spex project, including ad-hoc work on `main`, and missed doc-only commits made with `git add ... && git commit` because nothing was staged yet when the hook ran. It now fires only on a branch whose feature has a `tasks.md` (and, in flow mode, has reached implement), only when the commit carries code (looking at all working tree changes for `git add` in the same command and `git commit -a`), and once per session per feature. The message names the feature.
+
 ## [6.2.2] - 2026-11-06
 
 ### Changed
@@ -42,7 +73,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Boolean settings set to `false` are honoured** ([#56](https://github.com/rhuss/cc-spex/issues/56)). Config reads used `yq -r '.key // true'`, and `//` treats `false` like a missing key, so `copilot: false`, `coderabbit: false` and `codex: false` in `deep-review-config.yml` were ignored, as were `labels.enabled: false` (spex-collab) and `implement.test_between_tasks` / `implement.review_checkpoints` (ship). A per-stage `auto_commit.<stage>.enabled: false` also fell through to `auto_commit.default`. Each key is now read plainly and accepts true/yes/on and false/no/off in any letter case; any other value silently uses the default. When a config file exists but `yq` is missing (or the deep-review config is not valid YAML), one line says so and tells you how to install `yq`, and the four core extensions list `yq` as an optional tool. Covered by `tests/test_config_booleans.sh` (`make test-config-booleans`).
+- **An existing status line given as a command line is kept** ([#54](https://github.com/rhuss/cc-spex/issues/54)). Init and the setup workflow chained a previous `statusLine.command` only when it was a bare file path (`[ -f ]`), so `bash ~/.claude/statusline.sh` or a command with arguments was not saved, yet `.statusLine` was still overwritten, and the user's status line disappeared. The whole command line is now saved to `.claude/.spex-previous-statusline`; if it cannot be saved, the user's status line is left unchanged. `spex-ship-statusline.sh` runs a bare path directly, as before, and anything else through `bash -c`, the way Claude Code runs `statusLine.command`. Re-running init now repairs a status line that points at a spex script that no longer exists (for example after a plugin upgrade) instead of leaving it blank, and a chained command that itself calls the spex status line no longer loops. If the old line cannot be saved, init warns and leaves it alone.
 - **Setup from a temporary source works again** ([#58](https://github.com/rhuss/cc-spex/issues/58)). The setup workflow installed extensions without `--dev` when its source lived under `/tmp` or `$TMPDIR` (for example the macOS `/var/folders/.../T/`), which the current `specify` CLI treats as a catalog name, so setup stopped at its first extension. Extensions are now always installed with `--dev`, which copies them into the project, so the source can be deleted afterwards.
 - **`recommended` and `all` left unselected extensions enabled** ([#58](https://github.com/rhuss/cc-spex/issues/58)). Only the interactive mode and explicit lists disabled anything, so `recommended` kept `spex-teams` and `spex-collab` on while the declaration listed only the recommended set. One script (`spex-apply-extensions.sh`) now enforces the selection for every mode and init path.
 - **The ship status line no longer stays on "paused".** A paused pipeline was only marked running again by the next stage change or an explicit `resume`, so after you answered a pause the status line kept showing `⏸ paused` for the rest of the stage (and for good if the project's installed state script predated `resume`). The spex prompt hook (Claude Code and Codex) now sets a paused ship pipeline back to `running` whenever you reply, using the plugin's own state script. A reply like "stop here" also flips it to running; `/speckit-spex-ship --resume` or `/speckit-spex-clear` set it right again.

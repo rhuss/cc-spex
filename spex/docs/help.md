@@ -62,7 +62,8 @@ SPEC-KIT COMMANDS (core workflow)
                        NOTE: After an evolve, findings about SUPERSEDED/
                        RETIRED items or their completed tasks are expected
                        and not actionable.
-  /speckit-taskstoissues  Convert tasks into GitHub issues
+  /speckit-github-taskstoissues  Convert tasks into GitHub issues
+                       (spec-kit github extension: specify extension add github)
   /speckit-constitution   Create or update project constitution
 
 
@@ -187,6 +188,9 @@ spex COMMANDS (helpers and configuration)
                                            Write(*) allow rules to bare tool names
                                 --update: upgrade specify CLI and refresh
                                           (includes the permission rule migration)
+                                Every run copies edited core templates in
+                                .specify/templates/ to .specify/templates/overrides/
+                                before specify init --force resets them ("Preserved:")
                                 --clear: reset status line state
                                 6.x: delegates to setup.yml workflow when specify >= 0.7.4
                                      Any harness: specify workflow run spex/setup.yml
@@ -202,8 +206,9 @@ spex COMMANDS (helpers and configuration)
                                 --extensions recommended|all|interactive|NAME,NAME
                                 --security safe|autonomous|yolo|interactive
                                 --integration codex|claude|opencode|auto (default codex)
-                                Defaults (recommended, safe) apply only without
-                                .specify/spex.json; otherwise the stored choice is reused
+                                --refresh|--update
+                                Asks about extensions and security (like /spex:init);
+                                --refresh or --update reuses .specify/spex.json
                                 After setup, asks once per project whether to add
                                 "task progress" to the Codex footer and terminal title
                                 (edits ~/.codex/config.toml or $CODEX_HOME/config.toml;
@@ -287,6 +292,12 @@ CLOSING OUT A FEATURE (after review passes)
   merges to main with worktree cleanup, or keeps the branch.
   Use --no-verify to skip verification and --no-walkthrough to skip the
   walkthrough gate.
+
+  Commit reminder: a git commit on a feature branch whose spec has a
+  tasks.md, carrying code (not only specs/docs) and with no verification
+  recorded for the current code, gets a one-time reminder per session to
+  run /speckit-spex-gates-verify. Commits on main or other non-feature
+  branches never trigger it.
 
   Extensions are managed via the specify CLI:
     specify extension enable <name>    Enable an extension

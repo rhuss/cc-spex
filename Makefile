@@ -1,4 +1,4 @@
-.PHONY: validate install uninstall reinstall check-upstream test-hook test-install test-install-remote test-setup-profile test-codex-plugin test-apply-extensions test-permissions test-detach test-workflow-setup test-generated-trees test-walkthrough test-statusline test-config-booleans test-flow-state test-ship-state test-adapt test-codex-progress test-worktree release migrate sync-scripts sync-scripts-check help
+.PHONY: validate install uninstall reinstall check-upstream test-hook test-install test-install-remote test-setup-profile test-codex-plugin test-apply-extensions test-permissions test-detach test-workflow-setup test-generated-trees test-walkthrough test-statusline test-config-booleans test-flow-state test-ship-state test-adapt test-codex-progress test-worktree test-preserve-templates release migrate sync-scripts sync-scripts-check help
 
 MARKETPLACE := spex-plugin-development
 PLUGIN := spex@$(MARKETPLACE)
@@ -58,6 +58,9 @@ test-codex-progress:
 test-worktree:
 	@tests/test_worktree.sh
 	@tests/test_init_worktrees_git.sh
+
+test-preserve-templates:
+	@tests/test_preserve_templates.sh
 
 test-walkthrough:
 	@tests/test_runbook_status.sh
@@ -156,6 +159,10 @@ release: validate sync-scripts-check test-install
 	git push; \
 	echo ""; \
 	echo "Release v$$VERSION complete. VERSION bumped to $$NEXT_VERSION."
+	@# test-install removes the plugin during its cleanup; install it again
+	@echo ""
+	@echo "Reinstalling the plugin (test-install removed it)..."
+	@$(MAKE) --no-print-directory reinstall
 
 # Script inventory: which canonical scripts (in spex/scripts/) belong to which extensions
 SCRIPTS_spex := spex-flow-state.sh spex-ship-state.sh spex-ship-state.py spex-ship-statusline.sh spex-finish-context.sh spex-worktree-cwd.sh spex-runbook-status.sh spex-runbook-status.py spex-runbook-check.sh spex-runbook-check.py spex-runbook-fixture.sh spex-runbook-clip.sh spex-finish-preserve-specs.sh spex-verify-record.sh

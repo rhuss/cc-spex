@@ -165,6 +165,12 @@ run_bootstrap "$proj" "$BOOTSTRAP" --security autonomous
 assert_eq "integration and security only" "integration=codex
 security=autonomous" "$(input_lines)"
 
+echo "Test: a declaration with --extensions spex (no optional extension)"
+run_bootstrap "$proj" "$BOOTSTRAP" --extensions spex
+assert_eq "exit code 0" "0" "$RC"
+assert_eq "integration and extensions=spex only" "integration=codex
+extensions=spex" "$(input_lines)"
+
 echo "Test: explicit integration override"
 run_bootstrap "$proj" "$BOOTSTRAP" --integration claude
 assert_eq "integration passed through" "integration=claude" "$(input_lines)"
@@ -334,6 +340,41 @@ assert_contains "SKILL.md handles an UNSUPPORTED check" "UNSUPPORTED" "$skill_md
 # FR-019: Claude init and the shared setup workflow never run the Codex setup.
 claude_refs="$(grep -rlE "codex-progress|spex-codex-progress" "$PLUGIN/skills" "$PLUGIN/setup.yml" "$PLUGIN/scripts/spex-init.sh" 2>/dev/null || true)"
 assert_eq "Claude init and setup.yml do not reference the Codex progress setup" "" "$claude_refs"
+
+echo "Test: the Codex skill asks like the Claude init skill"
+claude_md="$(cat "$PLUGIN/skills/init/SKILL.md")"
+codex_md="$(cat "$SKILL/SKILL.md")"
+claude_group() {
+  printf '%s\n' "$claude_md" | awk -v a="header: \"$1\"" -v b="header: \"$2\"" 'index($0, a) {f=1; next} index($0, b) {f=0} f' |
+    grep -oE '^ +- "spex-[a-z-]+"' | grep -oE 'spex-[a-z-]+' | tr '\n' ' '
+}
+codex_group() {
+  printf '%s\n' "$codex_md" | awk -v a="$1" -v b="$2" 'index($0, a) == 1 {f=1; next} index($0, b) == 1 {f=0} f' |
+    grep -oE '^ +[0-9]+\. spex-[a-z-]+' | grep -oE 'spex-[a-z-]+' | tr '\n' ' '
+}
+assert_eq "Claude quality extensions" "spex-gates spex-deep-review spex-teams " "$(claude_group Quality Workflow)"
+assert_eq "Claude workflow extensions" "spex-worktrees spex-collab spex-detach " "$(claude_group Workflow Permissions)"
+assert_eq "Codex quality extensions match Claude" "$(claude_group Quality Workflow)" "$(codex_group 'Quality & review extensions' 'Workflow extensions')"
+assert_eq "Codex workflow extensions match Claude" "$(claude_group Workflow Permissions)" "$(codex_group 'Workflow extensions' 'Security (one):')"
+assert_contains "has the ask section" "## Ask about extensions and security" "$codex_md"
+ask_order="$(grep -n -e '^## Ask about extensions and security' -e '^## Run the bootstrap' "$SKILL/SKILL.md" | cut -d: -f2 | tr '\n' '|')"
+assert_eq "ask section comes before the bootstrap" "## Ask about extensions and security|## Run the bootstrap|" "$ask_order"
+assert_contains "refresh and update ask nothing" "With \`--refresh\` or \`--update\`, ask nothing" "$codex_md"
+assert_contains "flags answer their question" "Ask only the questions that the user's flags did not answer" "$codex_md"
+assert_contains "security is recommended like Claude's Standard" "Autonomous (Recommended)" "$codex_md"
+assert_contains "security mapping" "Safe to \`safe\`, Autonomous to \`autonomous\`, YOLO to \`yolo\`" "$codex_md"
+assert_contains "none passes spex" "pass \`--extensions spex\`" "$codex_md"
+assert_contains "stored selection is shown" "Stored now:" "$codex_md"
+assert_contains "gates dependency note" "spex-gates was auto-enabled because" "$codex_md"
+assert_contains "only an explicit none empties a group" "Only an explicit \"none\" empties a group" "$codex_md"
+assert_contains "keep reuses the stored group" "\"keep\" keeps the stored extensions of that group" "$codex_md"
+assert_not_contains "a missing pick is not none" "or no pick from a group, means" "$codex_md"
+assert_contains "README refresh hint names --refresh" "\`\$cc-spex-init --refresh\`, or \`/spex:init --refresh\`)" "$(cat "$REPO_ROOT/README.md")"
+assert_contains "README covers scripted runs" "For scripted or unattended runs" "$(cat "$REPO_ROOT/README.md")"
+assert_contains "extensions command refresh hint names --refresh" "(\`/spex:init --refresh\`, \`\$cc-spex-init --refresh\`," "$(cat "$PLUGIN/extensions/spex/commands/speckit.spex.extensions.md")"
+assert_not_contains "no survey ban" "Do not conduct a survey" "$codex_md"
+assert_not_contains "refresh is no longer a dropped flag" "the flag is unnecessary in Codex" "$codex_md"
+assert_not_contains "interactive no longer documented as a silent fallback" "currently apply \`recommended\` and \`safe\`" "$codex_md"
 
 echo "Test: FR-019 guidance never says to disable spex-worktrees by hand"
 manual_disable="$(grep -rlF "extension disable spex-worktrees" "$PLUGIN" 2>/dev/null || true)"

@@ -9,7 +9,7 @@ extension:
   license: MIT
 
 requires:
-  speckit_version: ">=0.5.2"
+  speckit_version: ">=1.0.0"
   extensions:
     - id: spex-gates
       version: ">=1.0.0"
