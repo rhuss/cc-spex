@@ -48,9 +48,9 @@ elif [ -f "$SESSION_ROOT/.specify/.spex-state" ]; then
   STATE_FILE="$SESSION_ROOT/.specify/.spex-state"
 fi
 
-# Chain to previous statusline if configured
+# The saved chain belongs to the project that launched Claude Code.
 CHAIN_FILE=""
-for settings_dir in ".claude" "${CLAUDE_PROJECT_DIR:-.}/.claude"; do
+for settings_dir in "${CLAUDE_PROJECT_DIR:-.}/.claude" ".claude"; do
   for candidate in "$settings_dir/.spex-previous-statusline" "$settings_dir/.spex-inherited-statusline"; do
     if [ -f "$candidate" ] && [ -s "$candidate" ]; then
       CHAIN_FILE="$candidate"

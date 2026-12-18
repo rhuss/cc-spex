@@ -379,15 +379,21 @@ for KIND in init setup; do
   cleanup
 done
 
-echo "Test: chain fallback stays with the launch project when the session checkout changes"
+echo "Test: the launch project's chain takes priority over the current checkout"
 setup
 git -C "$WT1" init -q
 mkdir -p "$WT1/src" "$WT1/.claude"
-printf 'echo launch-line\n' > "$MAIN/$CHAIN_REL"
+launch_chain="$MAIN/.claude/.spex-inherited-statusline"
+printf 'echo launch-line\n' > "$launch_chain"
 printf 'echo checkout-line\n' > "$WT1/$CHAIN_REL"
-OUT=$(run_statusline "$WT1/src" "$MAIN")
+OUT=$(run_statusline "$WT1" "$MAIN")
 assert_contains "launch project line displays" "launch-line" "$OUT"
 assert_not_contains "session checkout root does not replace it" "checkout-line" "$OUT"
+OUT=$(run_statusline "$WT1/src" "$MAIN")
+assert_contains "launch project line displays from a subdirectory" "launch-line" "$OUT"
+rm "$launch_chain"
+OUT=$(run_statusline "$WT1" "$MAIN")
+assert_contains "current checkout supplies the fallback" "checkout-line" "$OUT"
 cleanup
 
 echo "Test: the configured status line displays when stale flow state is cleared"
