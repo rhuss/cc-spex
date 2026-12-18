@@ -2,10 +2,10 @@
 # Boolean config keys must honour `false` (issue #56).
 #
 # `yq -r '.key // true'` returns true when the key is set to false, because `//` treats false
-# like a missing key. This test runs the REAL config-reading block from the deep-review command
-# against configs with the key true, false, missing, and with no yq on PATH at all. A stand-in
+# like a missing key. This test runs the shipped config-reading blocks against true, false,
+# missing values, and configurations with no yq on PATH. A stand-in
 # `yq` that hands the query to `jq` keeps it runnable without yq (the configs are written as
-# JSON, which is valid YAML). It also checks no `// true` / `// false` boolean read is left in
+# JSON, which is valid YAML). It also checks no `// true` boolean read is left in
 # any command file.
 set -euo pipefail
 
@@ -49,6 +49,7 @@ cat > "$WORK/fakebin/yq" <<'SHIM'
 if [ "$1" = "-r" ]; then
   shift
 fi
+[ -r "$2" ] || exit 1
 grep -v '^[[:space:]]*#' "$2" | jq -r "$1"
 SHIM
 chmod +x "$WORK/fakebin/yq"
@@ -129,20 +130,38 @@ assert_eq "no config and no yq: defaults" "coderabbit=true copilot=true codex=tr
   "$(run_with_config '' "$NO_YQ_PATH")"
 assert_eq "no config and no yq: stderr is empty" "" "$(cat "$WORK/stderr")"
 
-# Extract the first Bash block that contains the marker regex.
+# Extract the first Bash block that contains the marker regex, including list-indented fences.
 extract_block() {
   # A block that has no closing fence (reviewers.md has one) ends where the next block opens.
-  awk -v marker="$2" '/^```bash/{if (inblock && block ~ marker) {printf "%s", block; exit} inblock=1; block=""; next}
-       /^```/{if (inblock && block ~ marker) {printf "%s", block; exit} inblock=0; next}
+  awk -v marker="$2" '/^[[:space:]]*```bash[[:space:]]*$/{if (inblock && block ~ marker) {printf "%s", block; exit} inblock=1; block=""; next}
+       /^[[:space:]]*```[[:space:]]*$/{if (inblock && block ~ marker) {printf "%s", block; exit} inblock=0; next}
        inblock{block = block $0 "\n"}' "$1"
 }
+
+mkdir -p "$WORK/config-stubs"
+cat > "$WORK/config-stubs/git" <<'STUB'
+#!/bin/sh
+case "$1" in
+  branch) echo test ;;
+  rev-parse) pwd ;;
+  remote|diff) ;;
+  *) echo "Unexpected git operation: $*" >&2; exit 1 ;;
+esac
+STUB
+cat > "$WORK/config-stubs/gh" <<'STUB'
+#!/bin/sh
+echo "Unexpected gh operation: $*" >&2
+exit 1
+STUB
+chmod +x "$WORK/config-stubs/"*
 
 # Run a config block with $3 = config path, $4 = JSON body ("" = none), $5 = result command.
 run_other_block() {
   local file="$1" marker="$2" config_path="$3" body="$4" echo_line="$5"
+  local path="${6:-$WITH_YQ}"
   extract_block "$file" "$marker" > "$WORK/other_block.sh"
   # Cut at the first `git push` so the test never runs the push or the prose after it.
-  sed '/^git push/,$d' "$WORK/other_block.sh" > "$WORK/other_block.cut"
+  sed '/^[[:space:]]*git push/,$d' "$WORK/other_block.sh" > "$WORK/other_block.cut"
   mv "$WORK/other_block.cut" "$WORK/other_block.sh"
   if [ ! -s "$WORK/other_block.sh" ]; then
     echo "NO BLOCK FOUND"
@@ -151,11 +170,14 @@ run_other_block() {
   echo "$echo_line" >> "$WORK/other_block.sh"
   local project="$WORK/project"
   rm -rf "$project"
-  mkdir -p "$project/$(dirname "$config_path")"
+  mkdir -p "$project/$(dirname "$config_path")" "$project/specs/test"
+  printf '# Feature Specification: Demo\n' > "$project/specs/test/spec.md"
+  printf '%s\n' '- [ ] A task' > "$project/specs/test/tasks.md"
   if [ -n "$body" ]; then
     printf '%s\n' "$body" > "$project/$config_path"
   fi
-  (cd "$project" && PATH="$WITH_YQ" "$BASH_BIN" "$WORK/other_block.sh" 2>"$WORK/stderr")
+  (cd "$project" && FEATURE_DIR=specs/test DEFAULT_BRANCH=main PATH="$WORK/config-stubs:$path" \
+    "$BASH_BIN" "$WORK/other_block.sh" 2>"$WORK/stderr")
 }
 
 echo "Test: two-stage auto_commit in review-plan and review-spec"
@@ -179,41 +201,126 @@ for stage_file in "review-plan:after_tasks" "review-spec:after_specify"; do
     "$(run_auto '{"auto_commit":{"default":false,"'"$stage_key"'":{"enabled":"Yes"}}}')"
 done
 
-echo "Test: labels.enabled in the collab reviewers command"
+echo "Test: labels.enabled and the resulting label flags"
 COLLAB_MD="$REPO_ROOT/spex/extensions/spex-collab/commands/speckit.spex-collab.reviewers.md"
 COLLAB_CFG=".specify/extensions/spex-collab/collab-config.yml"
-run_labels() {
-  run_other_block "$COLLAB_MD" 'LABELS_ENABLED=\\$\\(yq' "$COLLAB_CFG" "$1" 'echo "labels=$LABELS_ENABLED"'
-}
-assert_eq "labels.enabled: false is honoured" "labels=false" "$(run_labels '{"labels":{"enabled":false}}')"
-assert_eq "labels.enabled: missing means true" "labels=true" "$(run_labels '{"labels":{}}')"
-assert_eq "labels.enabled: 'off' means false" "labels=false" "$(run_labels '{"labels":{"enabled":"off"}}')"
+PHASE_MD="$REPO_ROOT/spex/extensions/spex-collab/commands/speckit.spex-collab.phase-manager.md"
+SUBMIT_MD="$REPO_ROOT/spex/extensions/spex/commands/speckit.spex.submit.md"
+for md in "$COLLAB_MD" "$PHASE_MD" "$SUBMIT_MD"; do
+  label=${md##*/}
+  label=${label#speckit.}
+  label=${label%.md}
+  run_labels() {
+    run_other_block "$md" 'LABELS_ENABLED=\\$\\(yq' "$COLLAB_CFG" "$1" 'echo "labels=$LABELS_ENABLED flags=$LABEL_FLAG"'
+  }
+  default_label=spex/implement
+  [ "$md" != "$COLLAB_MD" ] || default_label=spex/spec
+  assert_eq "$label: labels.enabled false omits flags" "labels=false flags=" "$(run_labels '{"labels":{"enabled":false}}')"
+  assert_eq "$label: missing labels.enabled uses defaults" "labels=true flags=--label $default_label" "$(run_labels '{"labels":{}}')"
+  assert_eq "$label: labels.enabled off omits flags" "labels=false flags=" "$(run_labels '{"labels":{"enabled":"off"}}')"
+done
 
-echo "Test: no command file reads a boolean with // true or // false"
+echo "Test: ship reads the task-test and review checkpoint settings"
+SHIP_MD="$REPO_ROOT/spex/extensions/spex/commands/speckit.spex.ship.md"
+SPEX_CFG=".specify/extensions/spex/spex-config.yml"
+for setting in test_between_tasks review_checkpoints; do
+  variable=$(printf '%s' "$setting" | tr '[:lower:]' '[:upper:]')
+  run_ship() {
+    run_other_block "$SHIP_MD" "implement[.]$setting'" "$SPEX_CFG" "$1" "echo \"\$$variable\""
+  }
+  assert_eq "ship: $setting false" "false" "$(run_ship '{"implement":{"'"$setting"'":false}}')"
+  assert_eq "ship: $setting OFF" "false" "$(run_ship '{"implement":{"'"$setting"'":"OFF"}}')"
+  assert_eq "ship: $setting missing defaults to true" "true" "$(run_ship '{"implement":{}}')"
+done
+
+echo "Test: external defaults in review-code and ship"
+REVIEW_CODE_MD="$REPO_ROOT/spex/extensions/spex-gates/commands/speckit.spex-gates.review-code.md"
+DEEP_REVIEW_CFG=".specify/extensions/spex-deep-review/deep-review-config.yml"
+for md in "$REVIEW_CODE_MD" "$SHIP_MD"; do
+  run_external_defaults() {
+    run_other_block "$md" 'DEFAULT_CODERABBIT=\\$\\(yq' "$DEEP_REVIEW_CFG" "$1" \
+      'echo "$DEFAULT_CODERABBIT/$DEFAULT_COPILOT/${DEFAULT_CODEX:-n/a}"'
+  }
+  label=review-code
+  codex_disabled=n/a
+  codex_default=n/a
+  if [ "$md" = "$SHIP_MD" ]; then
+    label=ship
+    codex_disabled=false
+    codex_default=true
+  fi
+  assert_eq "$label: external review opt-outs" "false/false/$codex_disabled" \
+    "$(run_external_defaults '{"external_tools":{"coderabbit":false,"copilot":"no","codex":"OFF"}}')"
+  assert_eq "$label: missing external settings use defaults" "true/true/$codex_default" \
+    "$(run_external_defaults '{"external_tools":{}}')"
+done
+
+echo "Test: deep-review reads the test command and timeout"
+run_test_config() {
+  run_other_block "$RUN_MD" 'TEST_CMD=\\$\\(yq' "$DEEP_REVIEW_CFG" "$1" \
+    'echo "command=$TEST_CMD timeout=$TEST_TIMEOUT"' "${2:-$WITH_YQ}"
+}
+assert_eq "deep-review: configured test command and timeout" "command=make integration-test timeout=45" \
+  "$(run_test_config '{"test_command":"make integration-test","test_timeout_seconds":45}')"
+assert_eq "deep-review: missing keys use defaults" "command= timeout=300" "$(run_test_config '{}')"
+assert_eq "deep-review: no config uses defaults" "command= timeout=300" "$(run_test_config '')"
+assert_eq "deep-review: missing yq uses defaults" "command= timeout=300" \
+  "$(run_test_config '{"test_command":"make integration-test","test_timeout_seconds":45}' "$NO_YQ_PATH")"
+assert_eq "deep-review: missing yq warns" \
+  "spex: yq not found; $DEEP_REVIEW_CFG ignored, using defaults (install: brew install yq | winget install MikeFarah.yq | https://github.com/mikefarah/yq)" \
+  "$(cat "$WORK/stderr")"
+
+echo "Test: no command file reads a boolean with // true"
 # Only `// true` is the bug: it turns an explicit false into true. `// false` is harmless (false
 # stays false). Matches single- or double-quoted yq/jq queries, with or without -r, any spacing.
 LEFT=$(grep -rnE "(yq|jq)[^|]*['\"][^'\"]*//[[:space:]]*true\b" \
   "$REPO_ROOT/spex" --include='*.md' --include='*.sh' || true)
 assert_eq "no // boolean reads remain" "" "$LEFT"
 
-echo "Test: the Copilot opt-out guards both the detection and the call"
-extract_block "$RUN_MD" "which copilot" > "$WORK/detect_copilot.sh"
-extract_block "$RUN_MD" "copilot -s -p" > "$WORK/call_copilot.sh"
+echo "Test: external opt-outs guard both CLI detection and review"
 mkdir -p "$WORK/stubs"
 cat > "$WORK/stubs/which" <<'STUB'
 #!/bin/sh
-[ "$1" = copilot ] || exit 1
-echo detected >> "$TRACE"
+case "$1" in
+  coderabbit|copilot|codex) echo "detected:$1" >> "$TRACE" ;;
+  *) exit 1 ;;
+esac
 STUB
 cat > "$WORK/stubs/git" <<'STUB'
 #!/bin/sh
 echo diff >> "$TRACE"
-echo sample-diff
+case "$*" in
+  "diff HEAD") echo sample-diff ;;
+  "diff --name-only -z main...HEAD") printf '%s\0' 'src/some file.sh' 'specs/spec.md' 'brainstorm/idea.md' ;;
+  *) exit 1 ;;
+esac
 STUB
 cat > "$WORK/stubs/copilot" <<'STUB'
 #!/bin/sh
 case "$*" in
-  *sample-diff*) echo invoked >> "$TRACE" ;;
+  *sample-diff*) echo 'invoked:copilot' >> "$TRACE" ;;
+  *) exit 1 ;;
+esac
+STUB
+cat > "$WORK/stubs/coderabbit" <<'STUB'
+#!/bin/sh
+case "$3" in
+  --files)
+    [ "$#" -eq 4 ] && [ "$4" = 'src/some file.sh' ] || exit 1
+    echo 'invoked:coderabbit:initial' >> "$TRACE"
+    ;;
+  --type)
+    [ "$#" -eq 4 ] && [ "$4" = uncommitted ] || exit 1
+    echo 'invoked:coderabbit:fix' >> "$TRACE"
+    ;;
+  *) exit 1 ;;
+esac
+STUB
+cat > "$WORK/stubs/codex" <<'STUB'
+#!/bin/sh
+case "$*" in
+  'review --base main') echo 'invoked:codex:initial' >> "$TRACE" ;;
+  'review --uncommitted') echo 'invoked:codex:fix' >> "$TRACE" ;;
   *) exit 1 ;;
 esac
 STUB
@@ -225,36 +332,61 @@ esac
 STUB
 chmod +x "$WORK/stubs/"*
 
-for block in detect_copilot call_copilot; do
-  assert_eq "$block: shipped block found" "yes" "$([ -s "$WORK/$block.sh" ] && echo yes)"
-done
-run_copilot() {
-  local body="$1" block
-  shift
-  export TRACE="$WORK/copilot-trace"
+run_external() {
+  local tool="$1" round="$2" body="$3" block
+  shift 3
+  export TRACE="$WORK/external-trace" MAIN_BRANCH=main REVIEW_ROUND="$round"
   : > "$TRACE"
-  for block in detect_copilot call_copilot; do
-    run_with_config "$body" "$WORK/stubs:$WITH_YQ" "$WORK/$block.sh" "$@" >/dev/null || return 1
+  for block in detect call; do
+    run_with_config "$body" "$WORK/stubs:$WITH_YQ" "$WORK/${block}_$tool.sh" "$@" >/dev/null || return 1
   done
   cat "$TRACE"
 }
-COPILOT_ON=$'detected\ndiff\ninvoked'
-assert_eq "copilot: false skips lookup, diff, and invocation" "" \
-  "$(run_copilot '{"external_tools":{"copilot":false}}' || echo "BLOCK FAILED")"
-assert_eq "copilot: OFF also skips lookup, diff, and invocation" "" \
-  "$(run_copilot '{"external_tools":{"copilot":"OFF"}}' || echo "BLOCK FAILED")"
-assert_eq "copilot: true performs lookup and sends the diff" "$COPILOT_ON" \
-  "$(run_copilot '{"external_tools":{"copilot":true}}' || echo "BLOCK FAILED")"
-assert_eq "--no-copilot overrides copilot: true" "" \
-  "$(run_copilot '{"external_tools":{"copilot":true}}' --no-copilot || echo "BLOCK FAILED")"
-assert_eq "later --no-external overrides --copilot" "" \
-  "$(run_copilot '{}' --copilot --no-external || echo "BLOCK FAILED")"
-assert_eq "later --copilot overrides --no-external and config" "$COPILOT_ON" \
-  "$(run_copilot '{"external_tools":{"copilot":false}}' --no-external --copilot || echo "BLOCK FAILED")"
+for tool in copilot coderabbit codex; do
+  extract_block "$RUN_MD" "which $tool" > "$WORK/detect_$tool.sh"
+  call_marker="$tool review"
+  [ "$tool" != copilot ] || call_marker="copilot -s -p"
+  extract_block "$RUN_MD" "$call_marker" > "$WORK/call_$tool.sh"
+  for block in detect call; do
+    assert_eq "$tool: shipped $block block found" "yes" "$([ -s "$WORK/${block}_$tool.sh" ] && echo yes)"
+  done
+  disabled='{"external_tools":{"'"$tool"'":false}}'
+  off='{"external_tools":{"'"$tool"'":"OFF"}}'
+  enabled='{"external_tools":{"'"$tool"'":true}}'
+  case "$tool" in
+    copilot) initial_trace=$'detected:copilot\ndiff\ninvoked:copilot' ;;
+    coderabbit) initial_trace=$'detected:coderabbit\ndiff\ninvoked:coderabbit:initial' ;;
+    codex) initial_trace=$'detected:codex\ninvoked:codex:initial' ;;
+  esac
+  assert_eq "$tool: false skips lookup, diff, and invocation" "" \
+    "$(run_external "$tool" initial "$disabled" || echo "BLOCK FAILED")"
+  assert_eq "$tool: OFF also skips lookup, diff, and invocation" "" \
+    "$(run_external "$tool" initial "$off" || echo "BLOCK FAILED")"
+  assert_eq "$tool: true performs lookup and runs the initial review" "$initial_trace" \
+    "$(run_external "$tool" initial "$enabled" || echo "BLOCK FAILED")"
+  assert_eq "$tool: missing setting enables initial review" "$initial_trace" \
+    "$(run_external "$tool" initial '{}' || echo "BLOCK FAILED")"
+  assert_eq "--no-$tool overrides $tool: true" "" \
+    "$(run_external "$tool" initial "$enabled" "--no-$tool" || echo "BLOCK FAILED")"
+  assert_eq "later --no-external overrides --$tool" "" \
+    "$(run_external "$tool" initial '{}' "--$tool" --no-external || echo "BLOCK FAILED")"
+  assert_eq "later --$tool overrides --no-external and config" "$initial_trace" \
+    "$(run_external "$tool" initial "$disabled" --no-external "--$tool" || echo "BLOCK FAILED")"
+  assert_eq "later --external overrides --no-$tool and config" "$initial_trace" \
+    "$(run_external "$tool" initial "$disabled" "--no-$tool" --external || echo "BLOCK FAILED")"
+  assert_eq "later --no-$tool overrides --external" "" \
+    "$(run_external "$tool" initial '{}' --external "--no-$tool" || echo "BLOCK FAILED")"
+  if [ "$tool" != copilot ]; then
+    fix_trace=$(printf 'detected:%s\ninvoked:%s:fix' "$tool" "$tool")
+    assert_eq "$tool: false also blocks fix-loop review" "" \
+      "$(run_external "$tool" fix "$disabled" || echo "BLOCK FAILED")"
+    assert_eq "$tool: enabled fix-loop review uses uncommitted scope" "$fix_trace" \
+      "$(run_external "$tool" fix "$enabled" || echo "BLOCK FAILED")"
+  fi
+done
 
 echo "Test: resumed phase-manager label handling"
-PHASE_MD="$REPO_ROOT/spex/extensions/spex-collab/commands/speckit.spex-collab.phase-manager.md"
-extract_block "$PHASE_MD" "gh pr edit.*--remove-label" > "$WORK/resume_phase.sh"
+extract_block "$PHASE_MD" 'gh pr edit.*--title.*NEW_TITLE' > "$WORK/resume_phase.sh"
 assert_eq "phase-manager: shipped resume block found" "yes" \
   "$([ -s "$WORK/resume_phase.sh" ] && echo yes)"
 mkdir -p "$WORK/resume/$(dirname "$COLLAB_CFG")"
