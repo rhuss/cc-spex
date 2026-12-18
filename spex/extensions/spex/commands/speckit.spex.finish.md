@@ -581,10 +581,8 @@ fi
 rm -f "$WORKTREE_PATH/.specify/.spex-state"
 git worktree remove "$WORKTREE_PATH" || exit 1
 git branch -d "$CURRENT_BRANCH" 2>&1 || git branch -D "$CURRENT_BRANCH" 2>&1
-rm -f "$MAIN_WORKTREE/.specify/.spex-state"
-if [ -n "${SHIP_STATE_FILE:-}" ] && [ -f "$SHIP_STATE_FILE" ]; then
-  rm -f "$SHIP_STATE_FILE"
-fi
+# A retry may run after another session has started in the main checkout.
+# Only the state inside the removed worktree belongs to this cleanup.
 STATE_CLEANED=true
 ```
 

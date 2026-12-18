@@ -58,9 +58,10 @@ echo "new plan" > "$WT/specs/foo/plan.md"
 # dir; the copy-back must carry it along (US6 scenario 2, FR-039, SC-007).
 mkdir -p "$WT/specs/foo/.walkthrough"
 echo "runbook body" > "$WT/specs/foo/.walkthrough/RUNBOOK.md"
-mkdir -p "$MAIN/specs/foo"
+mkdir -p "$MAIN/specs/foo/.walkthrough"
 echo "old spec" > "$MAIN/specs/foo/spec.md"
 echo "keep me" > "$MAIN/specs/foo/local-only.md"
+echo "keep this too" > "$MAIN/specs/foo/.walkthrough/local-only.md"
 touch -r "$WT/specs/foo/spec.md" "$MAIN/specs/foo/spec.md"
 OUT=$(DETACH_RC=0 "$PRESERVE" "$WT" "$MAIN" specs/foo)
 assert_contains "prints PRESERVED" "PRESERVED specs/foo" "$OUT"
@@ -68,6 +69,37 @@ assert_eq "same-size, same-mtime file updated" "new spec" "$(cat "$MAIN/specs/fo
 assert_eq "new file copied" "new plan" "$(cat "$MAIN/specs/foo/plan.md")"
 assert_eq "relocated runbook copied" "runbook body" "$(cat "$MAIN/specs/foo/.walkthrough/RUNBOOK.md")"
 assert_eq "extra file in main kept" "keep me" "$(cat "$MAIN/specs/foo/local-only.md")"
+assert_eq "extra file in an existing nested directory kept" "keep this too" "$(cat "$MAIN/specs/foo/.walkthrough/local-only.md")"
+cleanup
+
+echo "=== Test: a failed Git Bash source copy leaves the existing spec intact ==="
+setup
+mkdir -p "$WT/specs/foo" "$MAIN/specs/foo" "$TEST_ROOT/fail-copy"
+echo "new spec" > "$WT/specs/foo/spec.md"
+echo "old spec" > "$MAIN/specs/foo/spec.md"
+cat > "$TEST_ROOT/fail-copy/uname" <<'EOF'
+#!/bin/sh
+echo MINGW64_NT
+EOF
+cat > "$TEST_ROOT/fail-copy/cp" <<'EOF'
+#!/bin/sh
+# Simulate a copy that has written part of a file before the source read fails.
+for destination do
+  :
+done
+mkdir -p "$destination"
+echo "partial copy" > "$destination/spec.md"
+echo "simulated source read error" >&2
+exit 1
+EOF
+chmod +x "$TEST_ROOT/fail-copy/"*
+EXIT=0
+OUT=$(PATH="$TEST_ROOT/fail-copy:$PATH" DETACH_RC=0 "$PRESERVE" "$WT" "$MAIN" specs/foo 2>&1) || EXIT=$?
+assert_eq "failed copy exits 1" "1" "$EXIT"
+assert_contains "the source copy failed" "simulated source read error" "$OUT"
+assert_eq "existing spec content survives" "old spec" "$(cat "$MAIN/specs/foo/spec.md")"
+assert_eq "source is retained" "new spec" "$(cat "$WT/specs/foo/spec.md")"
+assert_eq "partial staging is removed" "" "$(find "$MAIN/specs/foo" -name '.spex-copy.*' -print)"
 cleanup
 
 echo "=== Test: spec copy replaces a destination symlink and keeps its target ==="
@@ -142,7 +174,7 @@ assert_eq "shipped cleanup block found" "yes" "$([ -s "$TEST_ROOT/finish.sh" ] &
 
 run_finish_cleanup() {
   DETACH_RC=0 MAIN_WORKTREE="$MAIN" WORKTREE_PATH="$WT" \
-    CURRENT_BRANCH=feature FEATURE_DIR=specs/custom SHIP_STATE_FILE="$WT/.specify/.spex-state" \
+    CURRENT_BRANCH=feature FEATURE_DIR=specs/custom SHIP_STATE_FILE="$MAIN/.specify/.spex-state" \
     bash "$TEST_ROOT/finish.sh"
 }
 
@@ -157,12 +189,13 @@ assert_eq "local feature branch remains" "yes" "$(git -C "$MAIN" show-ref --veri
 
 rm "$MAIN/specs/custom/spec.md/blocker"
 rmdir "$MAIN/specs/custom/spec.md"
+echo "another session started" > "$MAIN/.specify/.spex-state"
 EXIT=0
 OUT=$(run_finish_cleanup 2>&1) || EXIT=$?
 assert_eq "finish succeeds when the copy can complete" "0" "$EXIT"
 assert_eq "spec preserved before removal" "uncommitted spec" "$(cat "$MAIN/specs/custom/spec.md")"
 assert_eq "worktree removed" "no" "$([ -e "$WT" ] && echo yes || echo no)"
-assert_eq "main state cleaned" "no" "$([ -e "$MAIN/.specify/.spex-state" ] && echo yes || echo no)"
+assert_eq "new main state survived the retry" "another session started" "$(cat "$MAIN/.specify/.spex-state")"
 cleanup
 
 # ─── Summary ───
