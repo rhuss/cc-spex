@@ -453,16 +453,32 @@ apply_target_is_personal() (
     _dir=$(dirname "$_dir")
   fi
   unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_CEILING_DIRECTORIES
-  _git_warning="$_rel could not be verified by Git; permissions not applied (check Git access to the destination)"
+
+  # Capture diagnostics separately so Git warnings cannot be mistaken for index entries.
+  if _git_error_file=$(mktemp 2>/dev/null); then
+    trap 'rm -f "$_git_error_file"' EXIT
+  else
+    _git_error_file=/dev/null
+  fi
+
+  warn_git_verification() {
+    # Keep Git's first diagnostic so the user can tell what to repair.
+    _diagnostic=$1
+    if [ -z "$_diagnostic" ]; then
+      _diagnostic="check Git access to the destination"
+    fi
+    warn "$_rel could not be verified by Git; permissions not applied ($_diagnostic)"
+  }
+
   if ! _top=$(LC_ALL=C git -C "$_dir" rev-parse --show-toplevel 2>&1); then
     case "$_top" in
       "fatal: not a git repository"*) no_git_marker "$_dir" && return 0 ;;
     esac
-    warn "$_git_warning"
+    warn_git_verification "$(printf '%s\n' "$_top" | sed -n '1p')"
     return 1
   fi
-  if ! _tracked=$(git -C "$_dir" ls-files -- "$_path" 2>/dev/null); then
-    warn "$_git_warning"
+  if ! _tracked=$(LC_ALL=C git -C "$_dir" ls-files -- "$_path" 2>"$_git_error_file"); then
+    warn_git_verification "$(sed -n '1p' "$_git_error_file")"
     return 1
   fi
   if [ -n "$_tracked" ]; then
@@ -476,10 +492,16 @@ apply_target_is_personal() (
   while :; do
     if { [ -e "$_probe/.git" ] || [ -L "$_probe/.git" ]; } && ! [ "$_probe" -ef "$_top" ]; then
       _enclosing_path="${_file#"${_probe%/}"/}"
-      if ! _enclosing_root=$(git -C "$_probe" rev-parse --show-toplevel 2>/dev/null) ||
-         ! [ "$_probe" -ef "$_enclosing_root" ] ||
-         ! _tracked=$(git --literal-pathspecs -C "$_probe" ls-files -- "$_enclosing_path" 2>/dev/null); then
-        warn "$_git_warning"
+      if ! _enclosing_root=$(LC_ALL=C git -C "$_probe" rev-parse --show-toplevel 2>"$_git_error_file"); then
+        warn_git_verification "$(sed -n '1p' "$_git_error_file")"
+        return 1
+      fi
+      if ! [ "$_probe" -ef "$_enclosing_root" ]; then
+        warn_git_verification "could not identify the enclosing work tree $_probe"
+        return 1
+      fi
+      if ! _tracked=$(LC_ALL=C git --literal-pathspecs -C "$_probe" ls-files -- "$_enclosing_path" 2>"$_git_error_file"); then
+        warn_git_verification "$(sed -n '1p' "$_git_error_file")"
         return 1
       fi
       if [ -n "$_tracked" ]; then
@@ -492,10 +514,10 @@ apply_target_is_personal() (
     _probe="${_probe:-/}"
   done
 
-  git -C "$_dir" check-ignore -q -- "$_path" 2>/dev/null && return 0
+  LC_ALL=C git -C "$_dir" check-ignore -q -- "$_path" 2>"$_git_error_file" && return 0
   case "$?" in
     1) warn "$_rel is not ignored by git; permissions not applied (add it to .gitignore first)" ;;
-    *) warn "$_git_warning" ;;
+    *) warn_git_verification "$(sed -n '1p' "$_git_error_file")" ;;
   esac
   return 1
 )

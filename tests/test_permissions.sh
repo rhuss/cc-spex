@@ -854,6 +854,7 @@ else
     PATH="$TMPROOT/bin:$PATH" run_perms apply Skill
     assert_eq "$diagnostic: bytes kept" "$BEFORE" "$(sum "$PROJ/.claude/settings.local.json")"
     assert_contains "warning" "could not be verified by Git; permissions not applied" "$ERR"
+    assert_contains "warning includes the Git diagnostic" "$diagnostic" "$ERR"
   done
 
   echo "Test: apply checks the Git work tree that owns the destination"
@@ -884,6 +885,22 @@ else
   run_perms apply Skill
   assert_eq "ignored nested settings can be configured once untracked" '["Read(docs/**)","Skill"]' "$(allow .claude/settings.local.json)"
   assert_not_contains "no warning after untracking" "WARNING" "$ERR"
+
+  echo "Test: apply refuses settings when the enclosing Git index is corrupt"
+  make_git_project ".claude/"
+  put .claude/settings.local.json '{"permissions":{"allow":["Read(docs/**)"]}}'
+  git -C "$PROJ" add -f .claude/settings.local.json
+  git -C "$PROJ/.claude" init -q
+  put .claude/.gitignore "settings.local.json"
+  git -C "$PROJ/.claude" check-ignore -q -- settings.local.json
+  # The inner checkout allows the write, but the enclosing index cannot be read.
+  printf '%s\n' 'broken' > "$PROJ/.git/index"
+  BEFORE=$(sum "$PROJ/.claude/settings.local.json")
+  run_perms apply Skill
+  assert_eq "exit code 0" "0" "$RC"
+  assert_eq "settings bytes kept" "$BEFORE" "$(sum "$PROJ/.claude/settings.local.json")"
+  assert_contains "warning identifies the index error" "index file smaller than expected" "$ERR"
+  assert_not_contains "no configured line" "Permissions configured" "$ERR"
 
   echo "Test: apply can create the ignored .claude directory and settings file"
   make_git_project ".claude/settings.local.json"
