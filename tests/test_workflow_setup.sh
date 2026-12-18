@@ -144,7 +144,11 @@ tmp_source_case() {
   # old temp-path exception matched (and then installed without --dev).
   copy="$(TMPDIR="$tmpdir" mktemp -d "$tmpdir/spex-src-XXXXXX")"
   TMP_COPY="$copy"
-  case "$copy" in "$tmpdir"/spex-src-*) ;; *) fail "$label: copy not under $tmpdir: $copy" ;; esac
+  # mktemp may preserve the repeated slash or return a path with one slash.
+  case "$copy" in
+    "$tmpdir"/spex-src-*|"${tmpdir%/}"/spex-src-*) ;;
+    *) fail "$label: copy not under $tmpdir: $copy" ;;
+  esac
   cp -R "$REPO_ROOT/spex/." "$copy/"
   project="$(new_project "tmp-source-$label")"
 
