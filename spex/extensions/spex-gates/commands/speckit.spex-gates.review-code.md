@@ -353,9 +353,11 @@ When this command is invoked with arguments, extract flags before treating the r
 - `--no-external`: disable all external tools
 - `--no-coderabbit`: disable CodeRabbit only
 - `--no-copilot`: disable Copilot only
+- `--no-codex`: disable Codex only
 - `--external`: enable all external tools
 - `--coderabbit`: enable CodeRabbit only
 - `--copilot`: enable Copilot only
+- `--codex`: enable Codex only
 
 Flags are consumed and removed from the argument string. The remaining text (if any) becomes the hint text.
 
@@ -380,6 +382,12 @@ case "$DEFAULT_COPILOT" in
   false|no|off) DEFAULT_COPILOT=false ;;
   *) DEFAULT_COPILOT=true ;;
 esac
+DEFAULT_CODEX=$(yq -r '.external_tools.codex' "$DEEP_REVIEW_CONFIG" 2>/dev/null | tr '[:upper:]' '[:lower:]')
+case "$DEFAULT_CODEX" in
+  true|yes|on) DEFAULT_CODEX=true ;;
+  false|no|off) DEFAULT_CODEX=false ;;
+  *) DEFAULT_CODEX=true ;;
+esac
 ```
 
 ```
@@ -388,18 +396,26 @@ Resolution logic:
 1. Start with config defaults:
    coderabbit = DEFAULT_CODERABBIT
    copilot    = DEFAULT_COPILOT
+   codex      = DEFAULT_CODEX
 
 2. Apply flag overrides (flags always win over defaults):
-   --external       -> coderabbit = true,  copilot = true
-   --no-external    -> coderabbit = false, copilot = false
+   --external       -> coderabbit = true,  copilot = true,  codex = true
+   --no-external    -> coderabbit = false, copilot = false, codex = false
    --coderabbit     -> coderabbit = true
    --no-coderabbit  -> coderabbit = false
    --copilot        -> copilot = true
    --no-copilot     -> copilot = false
+   --codex          -> codex = true
+   --no-codex       -> codex = false
 
 3. Flags are applied in order. Later flags override earlier ones:
    --external --no-copilot -> coderabbit = true, copilot = false
    --no-external --coderabbit -> coderabbit = true, copilot = false
+
+The resolved values stay in this command; they document what the flags mean here.
+The deep-review command re-resolves every tool from its own config and applies only
+the CLI flags forwarded to it. External tool settings passed as prompt text are
+ignored by deep-review by design, so the flags themselves are what gets forwarded.
 ```
 
 **After spec compliance is calculated, check for deep review:**
@@ -409,7 +425,7 @@ Resolution logic:
   - Stage 1 compliance score (or null if no spec)
   - Invocation context: `quality-gate` if called from hook, `manual` if called directly
   - Hint text: remaining argument text after flag extraction
-  - External tool settings: `{coderabbit: true/false, copilot: true/false}` (resolved from defaults + flags)
+  - The external-tool CLI flags from this invocation, in their original order (`--external`, `--no-external`, `--coderabbit`, `--no-coderabbit`, `--copilot`, `--no-copilot`, `--codex`, `--no-codex`), passed as flags to the deep-review command. Do NOT pass external tool settings as prompt text: deep-review reads its own config and applies only the forwarded flags.
   - Spec path and feature directory
 - Wait for deep review to complete before proceeding
 - Deep review includes a post-fix spec compliance check (Step 7b) that catches requirements dropped during the fix loop. If deep review reports dropped requirements, treat them as Critical findings that must be resolved before proceeding.

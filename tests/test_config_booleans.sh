@@ -242,18 +242,25 @@ for md in "$REVIEW_CODE_MD" "$SHIP_MD"; do
       'echo "$DEFAULT_CODERABBIT/$DEFAULT_COPILOT/${DEFAULT_CODEX:-n/a}"'
   }
   label=review-code
-  codex_disabled=n/a
-  codex_default=n/a
-  if [ "$md" = "$SHIP_MD" ]; then
-    label=ship
-    codex_disabled=false
-    codex_default=true
-  fi
-  assert_eq "$label: external review opt-outs" "false/false/$codex_disabled" \
+  [ "$md" = "$SHIP_MD" ] && label=ship
+  assert_eq "$label: external review opt-outs" "false/false/false" \
     "$(run_external_defaults '{"external_tools":{"coderabbit":false,"copilot":"no","codex":"OFF"}}')"
-  assert_eq "$label: missing external settings use defaults" "true/true/$codex_default" \
+  assert_eq "$label: missing external settings use defaults" "true/true/true" \
     "$(run_external_defaults '{"external_tools":{}}')"
 done
+
+echo "Test: review-code forwards external flags instead of prompt settings"
+FORWARD=$(grep -n "passed as flags to the deep-review command" "$REVIEW_CODE_MD" || true)
+assert_eq "review-code: invocation forwards the CLI flags" "yes" "$([ -n "$FORWARD" ] && echo yes)"
+PROMPT_SETTINGS=$(grep -n "External tool settings:" "$REVIEW_CODE_MD" || true)
+assert_eq "review-code: no prompt-text settings in the invocation" "" "$PROMPT_SETTINGS"
+CODEX_FLAG=$(grep -n -e '--no-codex' "$REVIEW_CODE_MD" || true)
+assert_eq "review-code: codex flags are accepted" "yes" "$([ -n "$CODEX_FLAG" ] && echo yes)"
+
+echo "Test: extensions that read yq configs declare yq"
+WORKTREES_YML="$REPO_ROOT/spex/extensions/spex-worktrees/extension.yml"
+WORKTREES_YQ=$(grep -n "name: yq" "$WORKTREES_YML" || true)
+assert_eq "spex-worktrees declares optional yq" "yes" "$([ -n "$WORKTREES_YQ" ] && echo yes)"
 
 echo "Test: deep-review reads the test command and timeout"
 run_test_config() {
