@@ -776,7 +776,7 @@ do_init() {
 # --- Migrate legacy Claude permission rules (spec 061) ---
 # Rewrites Bash(*), Read(*), Edit(*) and Write(*) in the project's
 # .claude/settings.json and .claude/settings.local.json to bare tool names.
-# Prints "Migrated: ..." or "WARNING: ..." lines on stderr; never fails refresh.
+# Prints "Migrated: ...", "Removed: ..." or "WARNING: ..." on stderr; never fails refresh.
 migrate_permissions() {
   sh "$(dirname "$0")/spex-permissions.sh" migrate || true
 }

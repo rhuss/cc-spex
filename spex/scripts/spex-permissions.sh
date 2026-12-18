@@ -9,10 +9,19 @@
 #   migrate  Rewrite the legacy allow rules Bash(*), Read(*), Edit(*) and
 #            Write(*) to their bare tool names in .claude/settings.json and
 #            .claude/settings.local.json under DIR, when those files exist.
-#   apply    Append each RULE that is missing to permissions.allow in
-#            .claude/settings.json (created when missing), keeping the order
+#            Also removes a spex security level that an earlier version wrote
+#            into the committed .claude/settings.json: only when its allow
+#            list is exactly a known spex level. A YOLO match also clears
+#            defaultMode bypassPermissions. An unrecognized list that looks
+#            like spex permissions is left alone with a WARNING.
+#   apply   Append each RULE that is missing to permissions.allow in
+#            .claude/settings.local.json (created when missing; the personal,
+#            uncommitted file, never the committed settings.json), keeping the order
 #            of the existing entries, optionally set permissions.defaultMode,
-#            then migrate legacy rules in the same file.
+#            then migrate legacy rules in the same file. The file is left
+#            alone with a WARNING if Git cannot verify its status, it is
+#            tracked or unignored in a work tree, or it is a symlink or a hard
+#            link.
 #
 #   --root          Project root (default: current directory). Paths in the
 #                   output are relative to it.
@@ -29,6 +38,7 @@
 #
 # Output goes to stderr (stdout stays empty):
 #   Migrated: <file> permissions: <old> -> <new>[, <old> -> <new>...]
+#   Removed: <file> permissions: <n> spex <level> rules[, defaultMode ... cleared]
 #   Default mode set to <mode> in <file>
 #   Permissions configured in <file> (<n> rules added)
 #   WARNING: <file> ...
@@ -43,6 +53,10 @@ set -f
 unset CDPATH
 
 SETTINGS_FILES=".claude/settings.json .claude/settings.local.json"
+# apply writes only here: the personal, uncommitted file. Rules such as YOLO
+# are one person's trust decision and must not land in the committed
+# .claude/settings.json (issue #62). migrate still repairs both files.
+APPLY_FILE=".claude/settings.local.json"
 
 usage_text() {
   echo "Usage: spex-permissions.sh migrate [--root DIR]"
@@ -238,6 +252,59 @@ else
 end
 '
 
+# Known spex security levels, as earlier and current spex versions wrote them
+# into allow lists (issue #62). Used by the downgrade of the committed
+# .claude/settings.json only; compared as sets after the legacy Tool(*) forms
+# are turned into bare names, so order, duplicates and Tool(*) vs bare do not
+# matter, but any extra or missing entry means "no known level".
+# looks_spex: the document carries spex-style permissions even though no known
+# level matches exactly (reported as a warning, never changed).
+# shellcheck disable=SC2016
+JQ_DOWNGRADE='
+def init_rules: [
+  ["Bash(*spex-init.sh*)", "Bash(*spex-ship-statusline.sh*)"],
+  ["Bash(/*/spex-init.sh*)", "Bash(*spex-ship-statusline.sh*)"],
+  ["Bash(/*/spex-init.sh)", "Bash(/*/spex-init.sh --refresh)", "Bash(/*/spex-init.sh --update)",
+   "Bash(C:/*/spex-init.sh)", "Bash(C:/*/spex-init.sh --refresh)", "Bash(C:/*/spex-init.sh --update)"]
+];
+def standard_bases: [["Bash(specify *)"], ["Skill", "Bash(specify *)"]];
+def yolo_bases: [
+  ["Bash", "Read", "Edit", "Write", "mcp__*__*", "Bash(specify *)"],
+  ["Bash", "Read", "Edit", "Write", "Skill", "mcp__*__*", "Bash(specify *)"],
+  ["Bash", "Read", "Edit", "Write", "Skill", "Bash(specify *)"],
+  ["Bash", "Read", "Edit", "Write", "WebFetch", "WebSearch", "Skill", "Bash(specify *)"]
+];
+def yolo_setup_list: ["Bash", "Read", "Edit", "Write", "Skill", "Agent(*)", "WebFetch", "WebSearch",
+                      "EnterPlanMode", "ExitPlanMode", "EnterWorktree", "ExitWorktree"];
+def known_levels:
+  [standard_bases[] as $b | init_rules[] as $i | {level: "standard", rules: ($b + $i)}]
+  + [yolo_bases[] as $b | init_rules[] as $i | {level: "yolo", rules: ($b + $i)}]
+  + [{level: "yolo", rules: yolo_setup_list}];
+def looks_spex($norm):
+  .permissions.defaultMode == "bypassPermissions"
+  or any(.permissions.allow[]; type == "string" and (contains("spex-init.sh") or contains("spex-ship-statusline.sh")))
+  or ((["Bash", "Read", "Edit", "Write"] - $norm) | length) == 0;
+if type != "object" then {status: "skip"}
+elif (.permissions | type) != "object" then {status: "skip"}
+elif (.permissions.allow | type) != "array" then {status: "skip"}
+else
+  (.permissions.allow | mig | .list | unique) as $norm
+  | ([known_levels[] | select((.rules | unique) == $norm)] | .[0]) as $hit
+  | if $hit != null then
+      (($hit.level == "yolo") and (.permissions.defaultMode == "bypassPermissions")) as $clear
+      | {
+          status: "match",
+          level: $hit.level,
+          removed: (.permissions.allow | length),
+          mode_cleared: $clear,
+          doc: ((.permissions.allow = []) | if $clear then del(.permissions.defaultMode) else . end)
+        }
+    elif looks_spex($norm) then {status: "warn"}
+    else {status: "none"}
+    end
+end
+'
+
 # is_json_document <file>: true when the file holds exactly one JSON value.
 is_json_document() {
   jq -e -s 'length == 1' "$1" >/dev/null 2>&1
@@ -267,10 +334,51 @@ migrate_file() {
   printf 'Migrated: %s permissions: %s\n' "$_rel" "$_pairs" >&2
 }
 
+# downgrade_committed_file: an earlier spex version wrote its security level
+# (YOLO or Standard) into the committed .claude/settings.json, where it reaches
+# every clone (issue #62). When the allow list there is exactly a known spex
+# level, remove those entries and clear defaultMode bypassPermissions (YOLO
+# only). Anything else is left untouched; a WARNING is printed when it still
+# looks like spex permissions. The personal settings.local.json is never
+# downgraded: that is where the level belongs now.
+downgrade_committed_file() {
+  _rel=".claude/settings.json"
+  [ -f "$ROOT/$_rel" ] || return 0
+  _file=$(project_target "$_rel") || return 0
+  if same_file "$_file" "$ROOT/$APPLY_FILE"; then
+    warn "$_rel resolves to the personal $APPLY_FILE; spex permissions not removed"
+    return 0
+  fi
+  is_json_document "$_file" || return 0
+  _res=$(jq -c "$JQ_DEFS $JQ_DOWNGRADE" "$_file" 2>/dev/null) || return 0
+  _status=$(printf '%s' "$_res" | jq -r '.status')
+  case "$_status" in
+    warn)
+      warn "$_rel holds spex-style permissions that match no known spex level; left unchanged. Review it by hand: a committed file reaches every clone of the project"
+      return 0
+      ;;
+    match) ;;
+    *) return 0 ;;
+  esac
+  _doc=$(printf '%s' "$_res" | jq '.doc') || return 0
+  if ! printf '%s\n' "$_doc" | safe_write "$_file"; then
+    warn "could not write $_rel; spex permissions not removed"
+    return 0
+  fi
+  _level=$(printf '%s' "$_res" | jq -r '.level')
+  _removed=$(printf '%s' "$_res" | jq -r '.removed')
+  _msg="Removed: $_rel permissions: $_removed spex $_level rules"
+  if [ "$(printf '%s' "$_res" | jq -r '.mode_cleared')" = true ]; then
+    _msg="$_msg, defaultMode bypassPermissions cleared"
+  fi
+  printf '%s (run /spex:init to set a level in .claude/settings.local.json)\n' "$_msg" >&2
+}
+
 do_migrate() {
   for _f in $SETTINGS_FILES; do
     migrate_file "$_f"
   done
+  downgrade_committed_file
 }
 
 # apply program: settings document -> {status, n, pairs, doc}.
@@ -303,12 +411,124 @@ else
 end
 '
 
-# do_apply RULE...: merge the rules into .claude/settings.json under $ROOT.
+# link_count <file>: number of hard links to <file> (GNU stat, then BSD stat).
+link_count() {
+  stat -c %h "$1" 2>/dev/null || stat -f %l "$1" 2>/dev/null || echo 1
+}
+
+# no_git_marker <directory>: confirm that Git's "not a git repository" means
+# no checkout is present. Git also prints it for some broken .git directories.
+no_git_marker() {
+  _probe=$1
+  while :; do
+    [ -r "$_probe" ] && [ -x "$_probe" ] || return 1
+    if [ -e "$_probe/.git" ] || [ -L "$_probe/.git" ]; then
+      return 1
+    fi
+    _parent=$(dirname "$_probe")
+    [ "$_parent" != "$_probe" ] || return 0
+    _probe=$_parent
+  done
+}
+
+# apply_target_is_personal <canonical-path>: check the owning work tree and
+# any enclosing indexes. Use a subshell to keep the caller's environment intact.
+apply_target_is_personal() (
+  _rel="$APPLY_FILE"
+  _file=$1
+  if [ -L "$ROOT/$_rel" ]; then
+    warn "$_rel is a symlink; permissions not applied (replace it with a regular file first)"
+    return 1
+  fi
+  if [ -f "$_file" ] && [ "$(link_count "$_file")" -gt 1 ]; then
+    warn "$_rel is hard-linked to another file; permissions not applied (replace it with a regular file first)"
+    return 1
+  fi
+
+  _dir=$(dirname "$_file")
+  _path=$(basename "$_file")
+  if [ ! -d "$_dir" ]; then
+    # A new project may not have .claude yet. Start discovery in its parent.
+    _path="$(basename "$_dir")/$_path"
+    _dir=$(dirname "$_dir")
+  fi
+  unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_CEILING_DIRECTORIES
+
+  # Capture diagnostics separately so Git warnings cannot be mistaken for index entries.
+  if _git_error_file=$(mktemp 2>/dev/null); then
+    trap 'rm -f "$_git_error_file"' EXIT
+  else
+    _git_error_file=/dev/null
+  fi
+
+  warn_git_verification() {
+    # Keep Git's first diagnostic so the user can tell what to repair.
+    _diagnostic=$1
+    if [ -z "$_diagnostic" ]; then
+      _diagnostic="check Git access to the destination"
+    fi
+    warn "$_rel could not be verified by Git; permissions not applied ($_diagnostic)"
+  }
+
+  if ! _top=$(LC_ALL=C git -C "$_dir" rev-parse --show-toplevel 2>&1); then
+    case "$_top" in
+      "fatal: not a git repository"*) no_git_marker "$_dir" && return 0 ;;
+    esac
+    warn_git_verification "$(printf '%s\n' "$_top" | sed -n '1p')"
+    return 1
+  fi
+  if ! _tracked=$(LC_ALL=C git -C "$_dir" ls-files -- "$_path" 2>"$_git_error_file"); then
+    warn_git_verification "$(sed -n '1p' "$_git_error_file")"
+    return 1
+  fi
+  if [ -n "$_tracked" ]; then
+    warn "$_rel is tracked by git; permissions not applied (untrack it in the repository that owns it)"
+    return 1
+  fi
+
+  # A nested checkout does not remove any entries already in a parent index.
+  # Inspect each enclosing checkout from its own root using a literal path.
+  _probe="$_dir"
+  while :; do
+    if { [ -e "$_probe/.git" ] || [ -L "$_probe/.git" ]; } && ! [ "$_probe" -ef "$_top" ]; then
+      _enclosing_path="${_file#"${_probe%/}"/}"
+      if ! _enclosing_root=$(LC_ALL=C git -C "$_probe" rev-parse --show-toplevel 2>"$_git_error_file"); then
+        warn_git_verification "$(sed -n '1p' "$_git_error_file")"
+        return 1
+      fi
+      if ! [ "$_probe" -ef "$_enclosing_root" ]; then
+        warn_git_verification "could not identify the enclosing work tree $_probe"
+        return 1
+      fi
+      if ! _tracked=$(LC_ALL=C git --literal-pathspecs -C "$_probe" ls-files -- "$_enclosing_path" 2>"$_git_error_file"); then
+        warn_git_verification "$(sed -n '1p' "$_git_error_file")"
+        return 1
+      fi
+      if [ -n "$_tracked" ]; then
+        warn "$_rel is tracked by git in the enclosing work tree $_probe; permissions not applied"
+        return 1
+      fi
+    fi
+    [ "$_probe" != / ] || break
+    _probe="${_probe%/*}"
+    _probe="${_probe:-/}"
+  done
+
+  LC_ALL=C git -C "$_dir" check-ignore -q -- "$_path" 2>"$_git_error_file" && return 0
+  case "$?" in
+    1) warn "$_rel is not ignored by git; permissions not applied (add it to .gitignore first)" ;;
+    *) warn_git_verification "$(sed -n '1p' "$_git_error_file")" ;;
+  esac
+  return 1
+)
+
+# do_apply RULE...: merge the rules into $APPLY_FILE under $ROOT.
 # Never fails the run; problems are reported as warnings.
 do_apply() {
-  _rel=".claude/settings.json"
+  _rel="$APPLY_FILE"
   # From here on, every read and write uses the checked canonical path.
   _file=$(project_target "$_rel") || return 0
+  apply_target_is_personal "$_file" || return 0
   # One JSON string per argument, in argument order, with argument boundaries
   # kept even for rules that contain a newline (works with jq 1.5, unlike
   # $ARGS.positional).
