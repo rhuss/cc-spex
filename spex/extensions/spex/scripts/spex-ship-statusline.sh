@@ -48,13 +48,21 @@ elif [ -f "$SESSION_ROOT/.specify/.spex-state" ]; then
   STATE_FILE="$SESSION_ROOT/.specify/.spex-state"
 fi
 
-# Chain to previous statusline if configured
+# Use Claude Code's status-line input to find the launch project even when the
+# process starts in a subdirectory and CLAUDE_PROJECT_DIR is unset.
+LAUNCH_DIR=""
+if [ -n "$STDIN_JSON" ]; then
+  LAUNCH_DIR=$(printf '%s\n' "$STDIN_JSON" | jq -r '.workspace.project_dir | strings' 2>/dev/null)
+fi
+LAUNCH_DIR="${LAUNCH_DIR:-${CLAUDE_PROJECT_DIR:-.}}"
 CHAIN_FILE=""
-for candidate in ".claude/.spex-previous-statusline" "${CLAUDE_PROJECT_DIR:-.}/.claude/.spex-previous-statusline"; do
-  if [ -f "$candidate" ]; then
-    CHAIN_FILE="$candidate"
-    break
-  fi
+for settings_dir in "$LAUNCH_DIR/.claude" ".claude"; do
+  for candidate in "$settings_dir/.spex-previous-statusline" "$settings_dir/.spex-inherited-statusline"; do
+    if [ -f "$candidate" ] && [ -s "$candidate" ]; then
+      CHAIN_FILE="$candidate"
+      break 2
+    fi
+  done
 done
 
 # Run the previous status line: a file path (possibly with spaces) runs directly, as before;
@@ -108,6 +116,7 @@ if [ "$MODE" = "flow" ] && [ "$BANNER_MODE" = false ]; then
     CURRENT_BRANCH=$(git -C "$SESSION_ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
     if [ -n "$CURRENT_BRANCH" ] && [ "$CURRENT_BRANCH" != "$FEATURE_BRANCH" ]; then
       rm -f "$STATE_FILE"
+      get_chain_output
       exit 0
     fi
   fi
