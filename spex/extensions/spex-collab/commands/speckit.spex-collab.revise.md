@@ -17,6 +17,12 @@ If `.specify/.spex-state` exists with `mode: "ship"`, return immediately. Spec r
 PREREQ=$(.specify/scripts/bash/check-prerequisites.sh --json --paths-only 2>/dev/null)
 FEATURE_DIR=$(echo "$PREREQ" | jq -r '.FEATURE_DIR')
 BRANCH=$(git branch --show-current)
+FORGE=".specify/extensions/spex/scripts/spex-forge.sh"
+FORGE_CONTEXT=$("$FORGE" context) || exit 1
+PROVIDER=$(jq -r '.provider' <<<"$FORGE_CONTEXT")
+REMOTE=$(jq -r '.push_remote' <<<"$FORGE_CONTEXT")
+TARGET_REMOTE=$(jq -r '.remote' <<<"$FORGE_CONTEXT")
+DEFAULT_BRANCH=$(jq -r '.default_branch' <<<"$FORGE_CONTEXT")
 ```
 
 Verify required artifacts exist:
@@ -30,7 +36,7 @@ Determine the review feedback to address. Two input modes:
 
 ### Mode 1: PR number provided (`--pr <number>`)
 
-Fetch unresolved review comments from the PR:
+On GitHub, fetch unresolved review comments from the PR. On other forges, use Mode 2 and ask the user to provide the review feedback.
 
 ```bash
 PR_NUM="<number>"
@@ -245,21 +251,22 @@ Assisted-By: 🤖 Claude Code"
 
 Push to the remote:
 ```bash
-REMOTE=$(git remote | grep -x upstream 2>/dev/null || echo origin)
-git push "$REMOTE" "$BRANCH"
+git push -- "$REMOTE" "refs/heads/$BRANCH:refs/heads/$BRANCH" || exit 1
 ```
 
 ## Comment on PR
 
-If a PR number is known (from `--pr` flag or detected from the branch):
+On GitHub, use the PR number from `--pr` if provided, or look up the review request for the branch:
 
 ```bash
-PR_NUM=$(gh pr list --head "$BRANCH" --json number --jq '.[0].number' 2>/dev/null)
+PR_RESULT=$("$FORGE" find --head "$BRANCH") || exit 1
+PR_NUM=$(jq -r '.number // empty' <<<"$PR_RESULT")
 ```
 
 If a PR exists, post a summary comment:
 
 ```bash
+REVIEWERS_URL=$("$FORGE" link --head "$BRANCH" "$FEATURE_DIR/REVIEWERS.md") || exit 1
 gh pr comment "$PR_NUM" --body "$(cat <<COMMENT
 ## Spec Revision ${NEXT_REV}
 
@@ -282,12 +289,6 @@ COMMENT
 )"
 ```
 
-Construct `REVIEWERS_URL` the same way as other commands:
-```bash
-REMOTE_URL=$(git remote get-url "$REMOTE" 2>/dev/null | sed 's/\.git$//' | sed 's|git@github.com:|https://github.com/|')
-REVIEWERS_URL="${REMOTE_URL}/blob/${BRANCH}/${FEATURE_DIR#$(git rev-parse --show-toplevel)/}/REVIEWERS.md"
-```
-
 ## Report
 
 ```
@@ -307,7 +308,7 @@ REVIEWERS_URL="${REMOTE_URL}/blob/${BRANCH}/${FEATURE_DIR#$(git rev-parse --show
 After reporting, check if implementation files already exist on the branch:
 
 ```bash
-IMPL_FILES=$(git diff --name-only main...HEAD 2>/dev/null | grep -v '^specs/' | grep -v '^brainstorm/' | grep -v '^\.' | grep -c . 2>/dev/null || echo 0)
+IMPL_FILES=$(git diff --name-only "refs/remotes/$TARGET_REMOTE/$DEFAULT_BRANCH"...HEAD 2>/dev/null | grep -v '^specs/' | grep -v '^brainstorm/' | grep -v '^\.' | grep -c . || true)
 ```
 
 If implementation files exist (`IMPL_FILES` > 0):

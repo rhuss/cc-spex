@@ -141,7 +141,7 @@ If code phase sections were preserved from an earlier version (step 4), append t
 
 ## Offer Spec PR
 
-After writing REVIEWERS.md, check if `gh` is available and offer to create a spec-only PR for review before implementation begins.
+After writing REVIEWERS.md, offer to create a spec-only PR for review before implementation begins.
 
 {harness:interactive-choice} (single-select, header: "Spec PR"):
 
@@ -153,44 +153,43 @@ Options:
 
 **If "Create spec PR":**
 
+Ensure the spec artifacts and `REVIEWERS.md` are committed on the feature branch before publishing.
+
 ```bash
 FEATURE_NAME=$(head -1 "$FEATURE_DIR/spec.md" | sed 's/^# Feature Specification: //')
-REMOTE=$(git remote | grep -x upstream 2>/dev/null || echo origin)
+FORGE=".specify/extensions/spex/scripts/spex-forge.sh"
 BRANCH=$(git branch --show-current)
-
-# When working in a fork, target PRs against the upstream repository
-REPO_FLAG=""
-if git remote | grep -qx upstream 2>/dev/null; then
-  UPSTREAM_REPO=$(git remote get-url upstream 2>/dev/null | sed 's|.*github\.com[:/]||; s|\.git$||')
-  [ -n "$UPSTREAM_REPO" ] && REPO_FLAG="--repo $UPSTREAM_REPO"
+REVIEWERS_PATH="$FEATURE_DIR/REVIEWERS.md"
+REVIEWERS_URL=$("$FORGE" link --head "$BRANCH" "$REVIEWERS_PATH") || exit 1
+if [ -n "$REVIEWERS_URL" ]; then
+  REVIEWERS_LINK="> **[Review Guide](${REVIEWERS_URL})** for full review context."
+else
+  REVIEWERS_LINK="> See ${REVIEWERS_PATH} for full review context."
 fi
-REVIEWERS_REL="${FEATURE_DIR#$(git rev-parse --show-toplevel)/}/REVIEWERS.md"
-REMOTE_URL=$(git remote get-url "$REMOTE" 2>/dev/null | sed 's/\.git$//' | sed 's|git@github.com:|https://github.com/|')
-REVIEWERS_URL="${REMOTE_URL}/blob/${BRANCH}/${REVIEWERS_REL}"
 
-# Read label config
 COLLAB_CONFIG=".specify/extensions/spex-collab/collab-config.yml"
+PR_BASE=$(yq -r '.pr_base_branch // ""' "$COLLAB_CONFIG" 2>/dev/null || true)
 if [ -f "$COLLAB_CONFIG" ] && ! command -v yq >/dev/null 2>&1; then
   echo "spex: yq not found; $COLLAB_CONFIG ignored, using defaults (install: brew install yq | winget install MikeFarah.yq | https://github.com/mikefarah/yq)" >&2
 fi
-LABELS_ENABLED=$(yq -r '.labels.enabled' "$COLLAB_CONFIG" 2>/dev/null | tr '[:upper:]' '[:lower:]')
+LABELS_ENABLED=$(yq -r '.labels.enabled' "$COLLAB_CONFIG" 2>/dev/null | tr '[:upper:]' '[:lower:]' || true)
 case "$LABELS_ENABLED" in
   true|yes|on) LABELS_ENABLED=true ;;
   false|no|off) LABELS_ENABLED=false ;;
   *) LABELS_ENABLED=true ;;
 esac
-SPEC_LABEL=$(yq -r '.labels.spec // "spex/spec"' "$COLLAB_CONFIG" 2>/dev/null || echo "spex/spec")
-LABEL_FLAG=""
+LABEL_ARGS=()
 if [ "$LABELS_ENABLED" = "true" ]; then
-  LABEL_FLAG="--label ${SPEC_LABEL}"
+  SPEC_LABEL=$(yq -r '.labels.spec // "spex/spec"' "$COLLAB_CONFIG" 2>/dev/null || echo "spex/spec")
+  LABEL_ARGS+=(--label "$SPEC_LABEL")
 fi
-
-git push -u "$REMOTE" "$BRANCH"
+```
 
 Extract the "Why This Change", "What Changes", and "How It Works" sections from the REVIEWERS.md just written. Use the actual content, not placeholders. If "How It Works" was omitted (no plan.md yet), skip it.
 
 ```bash
-gh pr create ${REPO_FLAG} --base main --title "${FEATURE_NAME} [Spec]" ${LABEL_FLAG} --body "$(cat <<PR_BODY
+PR_BODY=$(mktemp) || exit 1
+cat > "$PR_BODY" <<PR_BODY_EOF
 ## Why This Change
 
 [extracted from REVIEWERS.md "Why This Change" section]
@@ -206,23 +205,24 @@ gh pr create ${REPO_FLAG} --base main --title "${FEATURE_NAME} [Spec]" ${LABEL_F
 ---
 
 > [!IMPORTANT]
-> **[Review Guide](${REVIEWERS_URL})** contains the full review guidance: key decisions, scope boundaries, areas needing attention, and review checklist.
+$REVIEWERS_LINK
 
 This PR contains the specification artifacts for **${FEATURE_NAME}**. Implementation follows after spec approval.
 
 Assisted-By: 🤖 Claude Code
-PR_BODY
-)"
+PR_BODY_EOF
+PR_RESULT=$("$FORGE" publish --head "$BRANCH" --base "$PR_BASE" --title "${FEATURE_NAME} [Spec]" --body-file "$PR_BODY" "${LABEL_ARGS[@]}")
+PR_STATUS=$?
+rm -f -- "$PR_BODY"
+if [ "$PR_STATUS" -ne 0 ]; then
+  # Report the error and stop this workflow.
+  exit "$PR_STATUS"
+fi
+PR_URL=$(jq -r '.url // empty' <<<"$PR_RESULT")
 ```
 
-If the label doesn't exist in the repo, `gh pr create --label` will fail. In that case, retry without the label and warn:
-```
-Warning: Label "${SPEC_LABEL}" not found in this repo. PR created without label.
-To create it: gh label create "${SPEC_LABEL}" --color 0075ca --description "Spec PR awaiting review"
-Or disable labels: set labels.enabled to false in .specify/extensions/spex-collab/collab-config.yml
-```
-
-Report the PR URL.
+If the result has a URL, report it. If its action is `manual`, report the
+pushed branch, target base, and suggested title and body for manual review.
 
 **If "Skip":** Continue without creating a PR.
 

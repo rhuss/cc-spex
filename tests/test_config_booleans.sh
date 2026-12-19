@@ -169,14 +169,17 @@ run_other_block() {
   fi
   echo "$echo_line" >> "$WORK/other_block.sh"
   local project="$WORK/project"
+  local forge=".specify/extensions/spex/scripts/spex-forge.sh"
   rm -rf "$project"
-  mkdir -p "$project/$(dirname "$config_path")" "$project/specs/test"
+  mkdir -p "$project/$(dirname "$config_path")" "$project/$(dirname "$forge")" "$project/specs/test"
+  printf '#!/bin/sh\n[ "$1" = link ]\n' > "$project/$forge"
+  chmod +x "$project/$forge"
   printf '# Feature Specification: Demo\n' > "$project/specs/test/spec.md"
   printf '%s\n' '- [ ] A task' > "$project/specs/test/tasks.md"
   if [ -n "$body" ]; then
     printf '%s\n' "$body" > "$project/$config_path"
   fi
-  (cd "$project" && FEATURE_DIR=specs/test DEFAULT_BRANCH=main PATH="$WORK/config-stubs:$path" \
+  (cd "$project" && FEATURE_DIR=specs/test DEFAULT_BRANCH=main FORGE="$forge" PATH="$WORK/config-stubs:$path" \
     "$BASH_BIN" "$WORK/other_block.sh" 2>"$WORK/stderr")
 }
 
@@ -211,13 +214,17 @@ for md in "$COLLAB_MD" "$PHASE_MD" "$SUBMIT_MD"; do
   label=${label#speckit.}
   label=${label%.md}
   run_labels() {
-    run_other_block "$md" 'LABELS_ENABLED=\\$\\(yq' "$COLLAB_CFG" "$1" 'echo "labels=$LABELS_ENABLED flags=$LABEL_FLAG"'
+    run_other_block "$md" 'LABELS_ENABLED=\\$\\(yq' "$COLLAB_CFG" "$1" \
+      'echo "labels=$LABELS_ENABLED args=${LABEL_ARGS[*]}"'
   }
-  default_label=spex/implement
-  [ "$md" != "$COLLAB_MD" ] || default_label=spex/spec
-  assert_eq "$label: labels.enabled false omits flags" "labels=false flags=" "$(run_labels '{"labels":{"enabled":false}}')"
-  assert_eq "$label: missing labels.enabled uses defaults" "labels=true flags=--label $default_label" "$(run_labels '{"labels":{}}')"
-  assert_eq "$label: labels.enabled off omits flags" "labels=false flags=" "$(run_labels '{"labels":{"enabled":"off"}}')"
+  case "$md" in
+    "$COLLAB_MD") default_args='--label spex/spec' ;;
+    "$PHASE_MD") default_args='--label spex/implement --replace-label spex/spec spex/spec-approved' ;;
+    *) default_args='--label spex/implement' ;;
+  esac
+  assert_eq "$label: labels.enabled false omits flags" "labels=false args=" "$(run_labels '{"labels":{"enabled":false}}')"
+  assert_eq "$label: missing labels.enabled uses defaults" "labels=true args=$default_args" "$(run_labels '{"labels":{}}')"
+  assert_eq "$label: labels.enabled off omits flags" "labels=false args=" "$(run_labels '{"labels":{"enabled":"off"}}')"
 done
 
 echo "Test: ship reads the task-test and review checkpoint settings"
@@ -331,12 +338,6 @@ case "$*" in
   *) exit 1 ;;
 esac
 STUB
-cat > "$WORK/stubs/gh" <<'STUB'
-#!/bin/sh
-case "$4" in
-  --remove-label) echo "labels updated" ;;
-esac
-STUB
 chmod +x "$WORK/stubs/"*
 
 run_external() {
@@ -393,10 +394,26 @@ for tool in copilot coderabbit codex; do
 done
 
 echo "Test: resumed phase-manager label handling"
-extract_block "$PHASE_MD" 'gh pr edit.*--title.*NEW_TITLE' > "$WORK/resume_phase.sh"
+extract_block "$PHASE_MD" 'edit --number.*--title.*NEW_TITLE' > "$WORK/resume_phase.sh"
 assert_eq "phase-manager: shipped resume block found" "yes" \
   "$([ -s "$WORK/resume_phase.sh" ] && echo yes)"
 mkdir -p "$WORK/resume/$(dirname "$COLLAB_CFG")"
+mkdir -p "$WORK/resume/.specify/extensions/spex/scripts"
+cat > "$WORK/resume/.specify/extensions/spex/scripts/spex-forge.sh" <<'STUB'
+#!/bin/sh
+[ "$1" = edit ] && [ "$2" = --number ] && [ "$3" = 1 ] &&
+  [ "$4" = --title ] && [ "$5" = 'Demo [Spec + Impl]' ] || exit 1
+shift 5
+if [ "$#" -eq 0 ]; then
+  echo "title updated"
+elif [ "$#" -eq 5 ] && [ "$1" = --label ] && [ "$2" = spex/implement ] &&
+     [ "$3" = --replace-label ] && [ "$4" = spex/spec ] && [ "$5" = spex/spec-approved ]; then
+  echo "labels updated"
+else
+  exit 1
+fi
+STUB
+chmod +x "$WORK/resume/.specify/extensions/spex/scripts/spex-forge.sh"
 printf '# Feature Specification: Demo\n' > "$WORK/resume/spec.md"
 printf '{"collab":{"phase_plan":[{}]}}\n' > "$WORK/resume/.specify/.spex-state"
 printf '{"labels":{"enabled":false}}\n' > "$WORK/resume/$COLLAB_CFG"
@@ -404,7 +421,7 @@ run_phase_labels() {
   (cd "$WORK/resume" && FEATURE_DIR=. PR_NUM=1 PATH="$WORK/stubs:$1" \
     "$BASH_BIN" "$WORK/resume_phase.sh" 2>"$WORK/stderr")
 }
-assert_eq "resumed phase honors labels.enabled: false" "" "$(run_phase_labels "$WITH_YQ")"
+assert_eq "resumed phase honors labels.enabled: false" "title updated" "$(run_phase_labels "$WITH_YQ")"
 assert_eq "resumed phase with missing yq uses default labels" "labels updated" \
   "$(run_phase_labels "$NO_YQ_PATH")"
 assert_eq "resumed phase with missing yq warns exactly once" \

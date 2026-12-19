@@ -33,6 +33,10 @@ test-detach:
 test-workflow-setup:
 	@tests/test_workflow_setup.sh
 
+.PHONY: test-forge
+test-forge:
+	python3 tests/test_spex_forge.py
+
 test-generated-trees:
 	@tests/test_generated_trees.sh
 
@@ -165,7 +169,7 @@ release: validate sync-scripts-check test-install
 	@$(MAKE) --no-print-directory reinstall
 
 # Script inventory: which canonical scripts (in spex/scripts/) belong to which extensions
-SCRIPTS_spex := spex-flow-state.sh spex-ship-state.sh spex-ship-state.py spex-ship-statusline.sh spex-finish-context.sh spex-worktree-cwd.sh spex-runbook-status.sh spex-runbook-status.py spex-runbook-check.sh spex-runbook-check.py spex-runbook-fixture.sh spex-runbook-clip.sh spex-finish-preserve-specs.sh spex-verify-record.sh
+SCRIPTS_spex := spex-forge.sh spex-forge.py spex-flow-state.sh spex-ship-state.sh spex-ship-state.py spex-ship-statusline.sh spex-finish-context.sh spex-worktree-cwd.sh spex-runbook-status.sh spex-runbook-status.py spex-runbook-check.sh spex-runbook-check.py spex-runbook-fixture.sh spex-runbook-clip.sh spex-finish-preserve-specs.sh spex-verify-record.sh
 SCRIPTS_spex_gates := spex-flow-state.sh spex-closeout-gate.sh spex-runbook-status.sh spex-runbook-status.py spex-verify-record.sh
 SCRIPTS_spex_collab := spex-flow-state.sh
 SCRIPTS_spex_deep_review := spex-flow-state.sh detect-cc-review.sh
