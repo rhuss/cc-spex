@@ -186,36 +186,26 @@ if [ "$LABELS_ENABLED" = "true" ]; then
 fi
 
 git push -u "$REMOTE" "$BRANCH"
-
-Extract the "Why This Change", "What Changes", and "How It Works" sections from the REVIEWERS.md just written. Use the actual content, not placeholders. If "How It Works" was omitted (no plan.md yet), skip it.
-
-```bash
-gh pr create ${REPO_FLAG} --base main --title "${FEATURE_NAME} [Spec]" ${LABEL_FLAG} --body "$(cat <<PR_BODY
-## Why This Change
-
-[extracted from REVIEWERS.md "Why This Change" section]
-
-## What Changes
-
-[extracted from REVIEWERS.md "What Changes" section]
-
-## How It Works
-
-[extracted from REVIEWERS.md "How It Works" section, omit if absent]
-
----
-
-> [!IMPORTANT]
-> **[Review Guide](${REVIEWERS_URL})** contains the full review guidance: key decisions, scope boundaries, areas needing attention, and review checklist.
-
-This PR contains the specification artifacts for **${FEATURE_NAME}**. Implementation follows after spec approval.
-
-Assisted-By: 🤖 Claude Code
-PR_BODY
-)"
 ```
 
-If the label doesn't exist in the repo, `gh pr create --label` will fail. In that case, retry without the label and warn:
+Follow the target repository's PR template and writing guidance. Consult
+`.specify/extensions/spex/docs/review-writing.md` if installed. Open with the
+intended use case, listing distinct use cases if several apply. For a bug, lead
+with the observed and expected behavior and briefly describe the proposed fix.
+Summarize the key decisions ready for review and say that implementation follows
+spec approval. Link to the review guide when reviewers can access it. If
+existing visuals help explain the proposal, label what they show and link to
+accessible material. Preserve any explicit user text. Write the draft as a
+literal temporary Markdown file outside the checkout and set `PR_BODY_FILE` to
+its path.
+
+```bash
+gh pr create ${REPO_FLAG} --base main --title "${FEATURE_NAME} [Spec]" ${LABEL_FLAG} \
+  --body-file "$PR_BODY_FILE"
+```
+
+If the label doesn't exist in the repo, retry without the label using the same
+title and body file. Warn:
 ```
 Warning: Label "${SPEC_LABEL}" not found in this repo. PR created without label.
 To create it: gh label create "${SPEC_LABEL}" --color 0075ca --description "Spec PR awaiting review"

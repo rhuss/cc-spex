@@ -477,7 +477,7 @@ These commands are provided by spex extensions and available after `/spex:init`.
 | `/speckit-spex-gates-review-plan` | spex-gates | Review plan (fires automatically via hook) |
 | `/speckit-spex-gates-review-code` | spex-gates | Review code compliance (fires automatically via hook), includes spec-declared constants drift check |
 | `/speckit-spex-walkthrough` | spex | Try the feature: a testability check (one line and no files when nothing can be tried by hand), a tutorial-style `RUNBOOK.md` (each step says why, the exact command, and what you should see), then a co-pilot session where you run each command yourself (it lands on the clipboard) or let the agent run it with full expected-versus-actual output. Light and full fixture modes; advisory (never hard-blocks). `--draft` drafts without running; `--force` overrides a not-testable verdict; `<feature>` runs a drafted runbook later |
-| `/speckit-spex-submit` | spex | Push and create PR for team review. Runs verification, commits outstanding changes, creates PR with spec-linked body and REVIEWERS.md. `--watch`: monitor CI, auto-fix failures, triage review comments |
+| `/speckit-spex-submit` | spex | Push and create a PR for team review. Runs verification, commits outstanding changes, and drafts a concise PR body from the use case or bug. `--watch`: monitor CI, auto-fix failures, triage review comments |
 | `/speckit-spex-finish` | spex | Verify + walkthrough gate + squash + merge/keep (land the code). Runs `/speckit-spex-gates-verify` first and stops before squash or merge when any gate fails (skips the run when a pass is already recorded for the current code). Then reads the runbook status (from `/speckit-spex-walkthrough`) and offers to run or resume it when it is not passed (a drafted runbook can also be skipped and marked done, recording every step as skipped), squashes commits with a conventional commit message, merges or keeps. When spex-detach enabled: archives specs to sibling repo and preserves the spec dir back to the main checkout before removing the worktree. `--no-verify`: skip verification. `--no-walkthrough`: skip the walkthrough gate |
 | `/speckit-spex-gates-verify` | spex-gates | Verification only (finish runs it first) |
 | `/speckit-spex-deep-review-review` | spex-deep-review | Multi-perspective code review with 5 agents |
@@ -543,6 +543,12 @@ After the pipeline completes, you choose what to do:
 - **Test first**: leaves everything as-is for manual testing
 
 If worktrees are not enabled, the pipeline works in-place on the feature branch (existing behavior).
+
+Spex-authored feature PRs start with the use case and key additions. Bug PRs
+describe the observed behavior, expected behavior, and fix. Review comments lead
+with the outcome, and commit bodies explain context the diff cannot supply.
+Spex follows the target repository's templates and uses its capture tools for
+screenshots or recordings when they help review. [Writing guidance](spex/extensions/spex/docs/review-writing.md)
 
 ## Deep Review
 

@@ -65,7 +65,7 @@ Your work will be reviewed against spec.md before merging.
 ## Working Rules
 
 1. Implement each task completely before moving to the next
-2. Commit after each logical group with descriptive messages
+2. Commit after each logical group. Follow repository conventions, name the change in the subject, and use a body only when it explains context missing from the diff.
 3. When all your tasks are done, message the lead: "Tasks complete, ready for review"
 4. If you encounter a blocker, message the lead with details
 5. Do not modify files outside your assigned task scope

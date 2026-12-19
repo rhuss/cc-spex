@@ -237,11 +237,11 @@ git add "${FEATURE_DIR}/spec.md"
 git add "${FEATURE_DIR}/REVIEWERS.md"
 [ -f "${FEATURE_DIR}/plan.md" ] && git add "${FEATURE_DIR}/plan.md"
 [ -f "${FEATURE_DIR}/tasks.md" ] && git add "${FEATURE_DIR}/tasks.md"
-
-git commit -m "spec: revise based on review feedback (rev ${NEXT_REV})
-
-Assisted-By: 🤖 Claude Code"
 ```
+
+Use the staged revision and repository conventions to write a short commit
+subject naming the decision or requirement that changed. Add a body only when it
+explains context the diff cannot supply. Preserve applicable trailers and commit.
 
 Push to the remote:
 ```bash
@@ -257,29 +257,16 @@ If a PR number is known (from `--pr` flag or detected from the branch):
 PR_NUM=$(gh pr list --head "$BRANCH" --json number --jq '.[0].number' 2>/dev/null)
 ```
 
-If a PR exists, post a summary comment:
+If a PR exists, write a short comment that opens with the resolution reviewers
+need to know. Use bullets for distinct resolutions or remaining actions.
+Mention a gate result or follow-up when it affects the review, and link to the
+review guide for the full revision history. Preserve explicit user-provided
+text. Resolve `REVIEWERS_URL` using the snippet below before drafting. Write the
+comment as a literal temporary Markdown file outside the
+checkout, set `COMMENT_FILE` to its path, and post it:
 
 ```bash
-gh pr comment "$PR_NUM" --body "$(cat <<COMMENT
-## Spec Revision ${NEXT_REV}
-
-Addressed review feedback with the following changes:
-
-**Spec changes**:
-- [same bullet list as revision entry]
-
-**Quality gates**:
-- review-spec: ${SPEC_GATE}
-- review-plan: ${PLAN_GATE}
-
-**Cascade**:
-- plan.md: [regenerated / unchanged]
-- tasks.md: [regenerated (N tasks, was M) / unchanged]
-- REVIEWERS.md: updated with revision history
-
-See the [Review Guide](${REVIEWERS_URL}) for the full updated context.
-COMMENT
-)"
+gh pr comment "$PR_NUM" --body-file "$COMMENT_FILE"
 ```
 
 Construct `REVIEWERS_URL` the same way as other commands:
