@@ -208,9 +208,17 @@ else
 fi
 
 COLLAB_CONFIG=".specify/extensions/spex-collab/collab-config.yml"
-LABELS_ENABLED=$(yq -r '.labels.enabled' "$COLLAB_CONFIG" 2>/dev/null || true)
+if [ -f "$COLLAB_CONFIG" ] && ! command -v yq >/dev/null 2>&1; then
+  echo "spex: yq not found; $COLLAB_CONFIG ignored, using defaults (install: brew install yq | winget install MikeFarah.yq | https://github.com/mikefarah/yq)" >&2
+fi
+LABELS_ENABLED=$(yq -r '.labels.enabled' "$COLLAB_CONFIG" 2>/dev/null | tr '[:upper:]' '[:lower:]' || true)
+case "$LABELS_ENABLED" in
+  true|yes|on) LABELS_ENABLED=true ;;
+  false|no|off) LABELS_ENABLED=false ;;
+  *) LABELS_ENABLED=true ;;
+esac
 LABEL_ARGS=()
-if [ "$LABELS_ENABLED" != "false" ]; then
+if [ "$LABELS_ENABLED" = "true" ]; then
   IMPL_LABEL=$(yq -r '.labels.implement // "spex/implement"' "$COLLAB_CONFIG" 2>/dev/null || echo "spex/implement")
   LABEL_ARGS+=(--label "$IMPL_LABEL")
   SPEC_LABEL=$(yq -r '.labels.spec // "spex/spec"' "$COLLAB_CONFIG" 2>/dev/null || echo "spex/spec")
@@ -407,6 +415,27 @@ if [ "$TOTAL_PHASES" -gt 1 ]; then
   NEW_TITLE="${FEATURE_NAME} [Spec + Impl (1/${TOTAL_PHASES})]"
 else
   NEW_TITLE="${FEATURE_NAME} [Spec + Impl]"
+fi
+
+# Triage can resume in a new invocation. Read the label config again.
+FORGE=".specify/extensions/spex/scripts/spex-forge.sh"
+COLLAB_CONFIG=".specify/extensions/spex-collab/collab-config.yml"
+if [ -f "$COLLAB_CONFIG" ] && ! command -v yq >/dev/null 2>&1; then
+  echo "spex: yq not found; $COLLAB_CONFIG ignored, using defaults (install: brew install yq | winget install MikeFarah.yq | https://github.com/mikefarah/yq)" >&2
+fi
+LABELS_ENABLED=$(yq -r '.labels.enabled' "$COLLAB_CONFIG" 2>/dev/null | tr '[:upper:]' '[:lower:]' || true)
+case "$LABELS_ENABLED" in
+  true|yes|on) LABELS_ENABLED=true ;;
+  false|no|off) LABELS_ENABLED=false ;;
+  *) LABELS_ENABLED=true ;;
+esac
+LABEL_ARGS=()
+if [ "$LABELS_ENABLED" = "true" ]; then
+  IMPL_LABEL=$(yq -r '.labels.implement // "spex/implement"' "$COLLAB_CONFIG" 2>/dev/null || echo "spex/implement")
+  LABEL_ARGS+=(--label "$IMPL_LABEL")
+  SPEC_LABEL=$(yq -r '.labels.spec // "spex/spec"' "$COLLAB_CONFIG" 2>/dev/null || echo "spex/spec")
+  SPEC_APPROVED_LABEL=$(yq -r '.labels.spec_approved // "spex/spec-approved"' "$COLLAB_CONFIG" 2>/dev/null || echo "spex/spec-approved")
+  LABEL_ARGS+=(--replace-label "$SPEC_LABEL" "$SPEC_APPROVED_LABEL")
 fi
 
 "$FORGE" edit --number "$PR_NUM" --title "$NEW_TITLE" "${LABEL_ARGS[@]}"

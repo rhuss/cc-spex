@@ -34,19 +34,37 @@ If this succeeds (outputs JSON with `FEATURE_SPEC`), use the resolved spec path 
 
 ### External Tool Settings Resolution
 
-**Always read config first.** The deep-review command is self-contained and reads its own config regardless of what the caller provides. Caller-provided values in prompt text are ignored for external tool settings. Only explicit CLI flags (`--no-coderabbit`, `--no-codex`, `--no-copilot`, `--no-external`) serve as overrides.
+**Always read config first.** The deep-review command is self-contained and reads its own config regardless of what the caller provides. Caller-provided values in prompt text are ignored for external tool settings. Only the explicit CLI flags listed below serve as overrides.
 
 This prevents callers (e.g., ship pipeline subagent prompts) from accidentally disabling tools by passing stale or incorrect values.
 
 ```bash
 # ALWAYS read config defaults (never skip this step, never trust caller values)
 DEEP_REVIEW_CONFIG=".specify/extensions/spex-deep-review/deep-review-config.yml"
-DEFAULT_CODERABBIT=$(yq -r '.external_tools.coderabbit // true' "$DEEP_REVIEW_CONFIG" 2>/dev/null)
-DEFAULT_CODERABBIT=${DEFAULT_CODERABBIT:-true}
-DEFAULT_COPILOT=$(yq -r '.external_tools.copilot // true' "$DEEP_REVIEW_CONFIG" 2>/dev/null)
-DEFAULT_COPILOT=${DEFAULT_COPILOT:-true}
-DEFAULT_CODEX=$(yq -r '.external_tools.codex // true' "$DEEP_REVIEW_CONFIG" 2>/dev/null)
-DEFAULT_CODEX=${DEFAULT_CODEX:-true}
+if [ -f "$DEEP_REVIEW_CONFIG" ] && ! command -v yq >/dev/null 2>&1; then
+  echo "spex: yq not found; $DEEP_REVIEW_CONFIG ignored, using defaults (install: brew install yq | winget install MikeFarah.yq | https://github.com/mikefarah/yq)" >&2
+fi
+if [ -f "$DEEP_REVIEW_CONFIG" ] && command -v yq >/dev/null 2>&1 && ! yq '.' "$DEEP_REVIEW_CONFIG" >/dev/null 2>&1; then
+  echo "spex: $DEEP_REVIEW_CONFIG is not valid YAML; using defaults" >&2
+fi
+DEFAULT_CODERABBIT=$(yq -r '.external_tools.coderabbit' "$DEEP_REVIEW_CONFIG" 2>/dev/null | tr '[:upper:]' '[:lower:]')
+case "$DEFAULT_CODERABBIT" in
+  true|yes|on) DEFAULT_CODERABBIT=true ;;
+  false|no|off) DEFAULT_CODERABBIT=false ;;
+  *) DEFAULT_CODERABBIT=true ;;
+esac
+DEFAULT_COPILOT=$(yq -r '.external_tools.copilot' "$DEEP_REVIEW_CONFIG" 2>/dev/null | tr '[:upper:]' '[:lower:]')
+case "$DEFAULT_COPILOT" in
+  true|yes|on) DEFAULT_COPILOT=true ;;
+  false|no|off) DEFAULT_COPILOT=false ;;
+  *) DEFAULT_COPILOT=true ;;
+esac
+DEFAULT_CODEX=$(yq -r '.external_tools.codex' "$DEEP_REVIEW_CONFIG" 2>/dev/null | tr '[:upper:]' '[:lower:]')
+case "$DEFAULT_CODEX" in
+  true|yes|on) DEFAULT_CODEX=true ;;
+  false|no|off) DEFAULT_CODEX=false ;;
+  *) DEFAULT_CODEX=true ;;
+esac
 ```
 
 ```
@@ -111,35 +129,73 @@ git diff --name-only --cached 2>/dev/null
 
 ### Step 2: Detect External Tools
 
-Check for external review CLIs, respecting the external tool settings from the caller:
+For each external tool's detection and review block, pass the explicit flags from the deep-review invocation as Bash positional arguments in their original order. Leave the argument list empty when the command was invoked without flags. Each block reads the config independently.
 
 ```bash
-# CodeRabbit (skip only if explicitly disabled in config)
-which coderabbit >/dev/null 2>&1 && echo "CODERABBIT_AVAILABLE=true"
+DEEP_REVIEW_CONFIG=".specify/extensions/spex-deep-review/deep-review-config.yml"
+CODERABBIT_ENABLED=$(yq -r '.external_tools.coderabbit' "$DEEP_REVIEW_CONFIG" 2>/dev/null | tr '[:upper:]' '[:lower:]' || true)
+case "$CODERABBIT_ENABLED" in
+  false|no|off) CODERABBIT_ENABLED=false ;;
+  *) CODERABBIT_ENABLED=true ;;
+esac
+for arg in "$@"; do
+  case "$arg" in
+    --external|--coderabbit) CODERABBIT_ENABLED=true ;;
+    --no-external|--no-coderabbit) CODERABBIT_ENABLED=false ;;
+  esac
+done
+if [ "$CODERABBIT_ENABLED" = "true" ] && which coderabbit >/dev/null 2>&1; then
+  echo "CODERABBIT_AVAILABLE=true"
+fi
+```
 
-# GitHub Copilot CLI (skip if copilot setting is false)
-which copilot >/dev/null 2>&1 && echo "COPILOT_AVAILABLE=true"
+```bash
+# Resolve Copilot again because this block runs in its own shell.
+DEEP_REVIEW_CONFIG=".specify/extensions/spex-deep-review/deep-review-config.yml"
+COPILOT_ENABLED=$(yq -r '.external_tools.copilot' "$DEEP_REVIEW_CONFIG" 2>/dev/null | tr '[:upper:]' '[:lower:]' || true)
+case "$COPILOT_ENABLED" in
+  false|no|off) COPILOT_ENABLED=false ;;
+  *) COPILOT_ENABLED=true ;;
+esac
+for arg in "$@"; do
+  case "$arg" in
+    --external|--copilot) COPILOT_ENABLED=true ;;
+    --no-external|--no-copilot) COPILOT_ENABLED=false ;;
+  esac
+done
+if [ "$COPILOT_ENABLED" = "true" ] && which copilot >/dev/null 2>&1; then
+  echo "COPILOT_AVAILABLE=true"
+fi
 
 ```
 
 {harness:codex-review-tool}
 ```bash
-# Codex CLI (skip only if explicitly disabled in config)
-# If codex setting is false: skip detection, set CODEX_STATUS="skipped (disabled in config)"
-# If codex setting is true: run detection
-#   - If `which codex` succeeds: set CODEX_AVAILABLE=true
-#   - If `which codex` fails: set CODEX_STATUS="skipped (CLI not installed)"
-which codex >/dev/null 2>&1 && echo "CODEX_AVAILABLE=true"
+DEEP_REVIEW_CONFIG=".specify/extensions/spex-deep-review/deep-review-config.yml"
+CODEX_ENABLED=$(yq -r '.external_tools.codex' "$DEEP_REVIEW_CONFIG" 2>/dev/null | tr '[:upper:]' '[:lower:]' || true)
+case "$CODEX_ENABLED" in
+  false|no|off) CODEX_ENABLED=false ;;
+  *) CODEX_ENABLED=true ;;
+esac
+for arg in "$@"; do
+  case "$arg" in
+    --external|--codex) CODEX_ENABLED=true ;;
+    --no-external|--no-codex) CODEX_ENABLED=false ;;
+  esac
+done
+if [ "$CODEX_ENABLED" = "true" ] && which codex >/dev/null 2>&1; then
+  echo "CODEX_AVAILABLE=true"
+fi
 ```
 {/harness:codex-review-tool}
 
 **External tool resolution:**
-1. Use the external tool settings from Prerequisites (either caller-provided or self-resolved from config)
-2. **CodeRabbit is enabled by default.** Only skip if the config explicitly sets `coderabbit: false`
+1. Resolve settings from config and apply explicit CLI flags in order.
+2. If `coderabbit` resolves to `false`, skip CodeRabbit detection entirely
 3. If `copilot` is `false`, skip Copilot detection entirely
 4. If `codex` is `false`, skip Codex detection entirely
 5. If a tool is enabled in settings but not installed, proceed silently without it
-6. **When CodeRabbit is available and enabled, it MUST be invoked.** Do not skip it for performance or convenience reasons. CodeRabbit provides external validation that complements the internal review agents.
+6. **When CodeRabbit is available and enabled, use it to review the eligible changes.** CodeRabbit provides external validation that complements the internal review agents.
 
 **Test command auto-detection:**
 
@@ -148,8 +204,11 @@ Detect the project's test command for use in the fix loop (Step 7.6). Check sour
 ```bash
 # 1. Config override (highest priority)
 DEEP_REVIEW_CONFIG=".specify/extensions/spex-deep-review/deep-review-config.yml"
-TEST_CMD=$(yq -r '.test_command // ""' "$DEEP_REVIEW_CONFIG" 2>/dev/null)
-TEST_TIMEOUT=$(yq -r '.test_timeout_seconds // 300' "$DEEP_REVIEW_CONFIG" 2>/dev/null)
+if [ -f "$DEEP_REVIEW_CONFIG" ] && ! command -v yq >/dev/null 2>&1; then
+  echo "spex: yq not found; $DEEP_REVIEW_CONFIG ignored, using defaults (install: brew install yq | winget install MikeFarah.yq | https://github.com/mikefarah/yq)" >&2
+fi
+TEST_CMD=$(yq -r '.test_command // ""' "$DEEP_REVIEW_CONFIG" 2>/dev/null || true)
+TEST_TIMEOUT=$(yq -r '.test_timeout_seconds // 300' "$DEEP_REVIEW_CONFIG" 2>/dev/null || printf '300\n')
 
 # 2. Makefile with test target
 [ -z "$TEST_CMD" ] && grep -q '^test:' Makefile 2>/dev/null && TEST_CMD="make test"
@@ -299,23 +358,41 @@ Each agent runs in isolated context.
 
 ### Step 4: Dispatch External Tools (if available)
 
+Pass the same explicit CLI flags used for detection to each review block. For fix-loop re-review, set `REVIEW_ROUND=fix` in the shell running the CodeRabbit and Codex blocks. The default is the initial review.
+
 **CodeRabbit** (if available):
 
-**IMPORTANT: CodeRabbit MUST be run when the CLI is installed and the config allows it. Do NOT skip it. CodeRabbit findings are high-value external validation and MUST be included in the fix loop alongside internal agent findings.**
+When CodeRabbit is enabled and installed, run it for eligible changes and include its findings in the fix loop alongside internal agent findings.
 
-First, build the file list excluding spec artifacts:
 ```bash
-# Get changed files, excluding specs/ and brainstorm/ directories
-REVIEW_FILES=$(git diff --name-only "${MAIN_BRANCH}...HEAD" 2>/dev/null | grep -v -E '^(specs/|brainstorm/)' | sort -u)
-```
-
-Then invoke CodeRabbit with the explicit file list:
-```bash
-# Initial review (Stage 2): review changed source files only
-coderabbit review --agent --files $REVIEW_FILES 2>&1
-
-# Fix loop re-review rounds: review only the files that were modified by fixes
-coderabbit review --agent --type uncommitted 2>&1
+DEEP_REVIEW_CONFIG=".specify/extensions/spex-deep-review/deep-review-config.yml"
+CODERABBIT_ENABLED=$(yq -r '.external_tools.coderabbit' "$DEEP_REVIEW_CONFIG" 2>/dev/null | tr '[:upper:]' '[:lower:]' || true)
+case "$CODERABBIT_ENABLED" in
+  false|no|off) CODERABBIT_ENABLED=false ;;
+  *) CODERABBIT_ENABLED=true ;;
+esac
+for arg in "$@"; do
+  case "$arg" in
+    --external|--coderabbit) CODERABBIT_ENABLED=true ;;
+    --no-external|--no-coderabbit) CODERABBIT_ENABLED=false ;;
+  esac
+done
+if [ "$CODERABBIT_ENABLED" = "true" ] && command -v coderabbit >/dev/null 2>&1; then
+  if [ "${REVIEW_ROUND:-initial}" = fix ]; then
+    coderabbit review --agent --type uncommitted 2>&1
+  else
+    REVIEW_FILES=()
+    while IFS= read -r -d '' file; do
+      case "$file" in
+        specs/*|brainstorm/*) continue ;;
+      esac
+      REVIEW_FILES+=("$file")
+    done < <(git diff --name-only -z "${MAIN_BRANCH}...HEAD" 2>/dev/null)
+    if [ "${#REVIEW_FILES[@]}" -gt 0 ]; then
+      coderabbit review --agent --files "${REVIEW_FILES[@]}" 2>&1
+    fi
+  fi
+fi
 ```
 
 The `--agent` flag produces structured, detailed findings with rationale (preferred over `--prompt-only` which only shows prompts). The `--files` flag ensures spec artifacts under `specs/` and `brainstorm/` are never reviewed.
@@ -329,9 +406,23 @@ Parse output:
 6. **Preserve the full rationale** from CodeRabbit output for inclusion in review-findings.md
 7. **All CodeRabbit findings with severity Critical or Important MUST enter the fix loop** (Step 7). They are treated identically to internal agent findings for gate and fix purposes.
 
-**Copilot CLI** (if available):
+**Copilot CLI** (only when the resolved copilot setting is `true` and `COPILOT_AVAILABLE=true`; when it is `false`, never send the diff to Copilot):
 ```bash
-copilot -s -p "Review the following git diff for bugs, security issues, and code quality problems. Output ONLY a structured list of findings. For each finding use this exact format:
+# Resolve Copilot again before building or sending the diff.
+DEEP_REVIEW_CONFIG=".specify/extensions/spex-deep-review/deep-review-config.yml"
+COPILOT_ENABLED=$(yq -r '.external_tools.copilot' "$DEEP_REVIEW_CONFIG" 2>/dev/null | tr '[:upper:]' '[:lower:]' || true)
+case "$COPILOT_ENABLED" in
+  false|no|off) COPILOT_ENABLED=false ;;
+  *) COPILOT_ENABLED=true ;;
+esac
+for arg in "$@"; do
+  case "$arg" in
+    --external|--copilot) COPILOT_ENABLED=true ;;
+    --no-external|--no-copilot) COPILOT_ENABLED=false ;;
+  esac
+done
+if [ "$COPILOT_ENABLED" = "true" ] && command -v copilot >/dev/null 2>&1; then
+  copilot -s -p "Review the following git diff for bugs, security issues, and code quality problems. Output ONLY a structured list of findings. For each finding use this exact format:
 
 ### FINDING
 - Severity: Critical|Important|Minor
@@ -342,6 +433,7 @@ copilot -s -p "Review the following git diff for bugs, security issues, and code
 End each finding with ---
 
 $(git diff HEAD)" 2>&1
+fi
 ```
 Parse output:
 1. Split on "### FINDING" markers
@@ -354,11 +446,25 @@ Parse output:
 
 Invoke Codex with the appropriate scope:
 ```bash
-# Initial review (Step 4): review all changes against main branch
-codex review --base "${MAIN_BRANCH}" 2>&1
-
-# Fix loop re-review rounds (Step 7): review only uncommitted changes
-codex review --uncommitted 2>&1
+DEEP_REVIEW_CONFIG=".specify/extensions/spex-deep-review/deep-review-config.yml"
+CODEX_ENABLED=$(yq -r '.external_tools.codex' "$DEEP_REVIEW_CONFIG" 2>/dev/null | tr '[:upper:]' '[:lower:]' || true)
+case "$CODEX_ENABLED" in
+  false|no|off) CODEX_ENABLED=false ;;
+  *) CODEX_ENABLED=true ;;
+esac
+for arg in "$@"; do
+  case "$arg" in
+    --external|--codex) CODEX_ENABLED=true ;;
+    --no-external|--no-codex) CODEX_ENABLED=false ;;
+  esac
+done
+if [ "$CODEX_ENABLED" = "true" ] && command -v codex >/dev/null 2>&1; then
+  if [ "${REVIEW_ROUND:-initial}" = fix ]; then
+    codex review --uncommitted 2>&1
+  else
+    codex review --base "${MAIN_BRANCH}" 2>&1
+  fi
+fi
 ```
 
 Parse output:

@@ -211,7 +211,25 @@ fi
 
 ## Phase 4: PR Action
 
-Determine the PR action based on context:
+Before running Option D or B2, read the implementation label configuration.
+
+```bash
+COLLAB_CONFIG=".specify/extensions/spex-collab/collab-config.yml"
+if [ -f "$COLLAB_CONFIG" ] && ! command -v yq >/dev/null 2>&1; then
+  echo "spex: yq not found; $COLLAB_CONFIG ignored, using defaults (install: brew install yq | winget install MikeFarah.yq | https://github.com/mikefarah/yq)" >&2
+fi
+LABELS_ENABLED=$(yq -r '.labels.enabled' "$COLLAB_CONFIG" 2>/dev/null | tr '[:upper:]' '[:lower:]' || true)
+case "$LABELS_ENABLED" in
+  true|yes|on) LABELS_ENABLED=true ;;
+  false|no|off) LABELS_ENABLED=false ;;
+  *) LABELS_ENABLED=true ;;
+esac
+LABEL_ARGS=()
+if [ "$LABELS_ENABLED" = "true" ]; then
+  IMPL_LABEL=$(yq -r '.labels.implement // "spex/implement"' "$COLLAB_CONFIG" 2>/dev/null || echo "spex/implement")
+  LABEL_ARGS+=(--label "$IMPL_LABEL")
+fi
+```
 
 ### Option D: Push Clean PR Branch to Upstream (spex-detach)
 
@@ -221,14 +239,6 @@ Only available when `DETACH_ENABLED` is true.
 FEATURE_BRANCH=$(git branch --show-current)
 SPEC_DIR="specs/${FEATURE_BRANCH}"
 FEATURE_NAME=$(head -1 "$SPEC_DIR/spec.md" 2>/dev/null | sed 's/^# Feature Specification: //' || echo "$FEATURE_BRANCH")
-
-COLLAB_CONFIG=".specify/extensions/spex-collab/collab-config.yml"
-LABELS_ENABLED=$(yq -r '.labels.enabled' "$COLLAB_CONFIG" 2>/dev/null || true)
-LABEL_ARGS=()
-if [ "$LABELS_ENABLED" != "false" ]; then
-  IMPL_LABEL=$(yq -r '.labels.implement // "spex/implement"' "$COLLAB_CONFIG" 2>/dev/null || echo "spex/implement")
-  LABEL_ARGS+=(--label "$IMPL_LABEL")
-fi
 
 PR_BODY=$(mktemp) || exit 1
 cat > "$PR_BODY" <<PR_BODY_EOF
@@ -291,14 +301,6 @@ if [ -f "$REVIEWERS_PATH" ]; then
   else
     REVIEWERS_LINK="> See ${REVIEWERS_PATH} for full review context."
   fi
-fi
-
-COLLAB_CONFIG=".specify/extensions/spex-collab/collab-config.yml"
-LABELS_ENABLED=$(yq -r '.labels.enabled' "$COLLAB_CONFIG" 2>/dev/null || true)
-LABEL_ARGS=()
-if [ "$LABELS_ENABLED" != "false" ]; then
-  IMPL_LABEL=$(yq -r '.labels.implement // "spex/implement"' "$COLLAB_CONFIG" 2>/dev/null || echo "spex/implement")
-  LABEL_ARGS+=(--label "$IMPL_LABEL")
 fi
 
 # Exclude brainstorm files from the PR branch.
