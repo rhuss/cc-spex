@@ -7,22 +7,23 @@ PRESERVE="$REPO_ROOT/spex/scripts/spex-finish-preserve-specs.sh"
 
 PASS=0
 FAIL=0
-TMPDIR=""
+TEST_ROOT=""
 
 cleanup() {
-  if [ -n "$TMPDIR" ] && [ -d "$TMPDIR" ]; then
-    rm -rf "$TMPDIR"
+  if [ -n "$TEST_ROOT" ] && [ -d "$TEST_ROOT" ]; then
+    rm -rf "$TEST_ROOT"
   fi
 }
 trap cleanup EXIT
 
 setup() {
-  TMPDIR=$(mktemp -d)
-  WT="$TMPDIR/worktree"
-  MAIN="$TMPDIR/main"
+  TEST_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/spex finish.XXXXXX")
+  WT="$TEST_ROOT/worktree"
+  MAIN="$TEST_ROOT/main"
   mkdir -p "$WT/.specify/extensions/spex-detach/scripts" "$MAIN"
   cat > "$WT/.specify/extensions/spex-detach/scripts/spex-detach.sh" <<'EOF'
 #!/bin/sh
+if [ -n "${DETACH_ERROR:-}" ]; then echo "$DETACH_ERROR" >&2; exit 1; fi
 if [ "$1" = "is-enabled" ]; then exit "${DETACH_RC:-1}"; fi
 exit 0
 EOF
@@ -57,15 +58,63 @@ echo "new plan" > "$WT/specs/foo/plan.md"
 # dir; the copy-back must carry it along (US6 scenario 2, FR-039, SC-007).
 mkdir -p "$WT/specs/foo/.walkthrough"
 echo "runbook body" > "$WT/specs/foo/.walkthrough/RUNBOOK.md"
-mkdir -p "$MAIN/specs/foo"
+mkdir -p "$MAIN/specs/foo/.walkthrough"
 echo "old spec" > "$MAIN/specs/foo/spec.md"
 echo "keep me" > "$MAIN/specs/foo/local-only.md"
+echo "keep this too" > "$MAIN/specs/foo/.walkthrough/local-only.md"
+touch -r "$WT/specs/foo/spec.md" "$MAIN/specs/foo/spec.md"
 OUT=$(DETACH_RC=0 "$PRESERVE" "$WT" "$MAIN" specs/foo)
 assert_contains "prints PRESERVED" "PRESERVED specs/foo" "$OUT"
-assert_eq "existing file updated" "new spec" "$(cat "$MAIN/specs/foo/spec.md")"
+assert_eq "same-size, same-mtime file updated" "new spec" "$(cat "$MAIN/specs/foo/spec.md")"
 assert_eq "new file copied" "new plan" "$(cat "$MAIN/specs/foo/plan.md")"
 assert_eq "relocated runbook copied" "runbook body" "$(cat "$MAIN/specs/foo/.walkthrough/RUNBOOK.md")"
 assert_eq "extra file in main kept" "keep me" "$(cat "$MAIN/specs/foo/local-only.md")"
+assert_eq "extra file in an existing nested directory kept" "keep this too" "$(cat "$MAIN/specs/foo/.walkthrough/local-only.md")"
+cleanup
+
+echo "=== Test: a failed Git Bash source copy leaves the existing spec intact ==="
+setup
+mkdir -p "$WT/specs/foo" "$MAIN/specs/foo" "$TEST_ROOT/fail-copy"
+echo "new spec" > "$WT/specs/foo/spec.md"
+echo "old spec" > "$MAIN/specs/foo/spec.md"
+cat > "$TEST_ROOT/fail-copy/uname" <<'EOF'
+#!/bin/sh
+echo MINGW64_NT
+EOF
+cat > "$TEST_ROOT/fail-copy/cp" <<'EOF'
+#!/bin/sh
+# Simulate a copy that has written part of a file before the source read fails.
+for destination do
+  :
+done
+mkdir -p "$destination"
+echo "partial copy" > "$destination/spec.md"
+echo "simulated source read error" >&2
+exit 1
+EOF
+chmod +x "$TEST_ROOT/fail-copy/"*
+EXIT=0
+OUT=$(PATH="$TEST_ROOT/fail-copy:$PATH" DETACH_RC=0 "$PRESERVE" "$WT" "$MAIN" specs/foo 2>&1) || EXIT=$?
+assert_eq "failed copy exits 1" "1" "$EXIT"
+assert_contains "the source copy failed" "simulated source read error" "$OUT"
+assert_eq "existing spec content survives" "old spec" "$(cat "$MAIN/specs/foo/spec.md")"
+assert_eq "source is retained" "new spec" "$(cat "$WT/specs/foo/spec.md")"
+assert_eq "partial staging is removed" "" "$(find "$MAIN/specs/foo" -name '.spex-copy.*' -print)"
+cleanup
+
+echo "=== Test: spec copy replaces a destination symlink and keeps its target ==="
+setup
+mkdir -p "$WT/specs/foo" "$MAIN/specs/foo"
+echo "new spec" > "$WT/specs/foo/spec.md"
+echo "outside specs" > "$MAIN/outside.md"
+if ln -s ../../outside.md "$MAIN/specs/foo/spec.md" 2>/dev/null && [ -L "$MAIN/specs/foo/spec.md" ]; then
+  OUT=$(DETACH_RC=0 "$PRESERVE" "$WT" "$MAIN" specs/foo)
+  assert_eq "link target content kept" "outside specs" "$(cat "$MAIN/outside.md")"
+  assert_eq "destination is now a regular spec" "no" "$([ -L "$MAIN/specs/foo/spec.md" ] && echo yes || echo no)"
+  assert_eq "updated spec copied" "new spec" "$(cat "$MAIN/specs/foo/spec.md")"
+else
+  echo "  SKIP: symlinks are unavailable"
+fi
 cleanup
 
 # ─── Test: detach disabled skips ───
@@ -91,6 +140,95 @@ setup
 EXIT=0
 "$PRESERVE" "$WT" >/dev/null 2>&1 || EXIT=$?
 assert_eq "missing arguments exit 2" "2" "$EXIT"
+cleanup
+
+echo "=== Test: detach probe failure cannot be mistaken for disabled detach ==="
+setup
+EXIT=0
+OUT=$(DETACH_ERROR="Python unavailable" "$PRESERVE" "$WT" "$MAIN" specs/foo 2>&1) || EXIT=$?
+assert_eq "probe failure exits 1" "1" "$EXIT"
+assert_contains "probe error is reported" "Python unavailable" "$OUT"
+cleanup
+
+echo "=== Test: finish keeps the worktree, branch, and state when spec copying fails ==="
+setup
+git -C "$MAIN" init -q -b main
+printf '%s\n' '/specs/' '/.specify/' > "$MAIN/.gitignore"
+git -C "$MAIN" add .gitignore
+git -C "$MAIN" -c user.name=Test -c user.email=test@example.com -c commit.gpgsign=false commit -qm initial
+git -C "$MAIN" worktree add -q -b feature "$TEST_ROOT/attached"
+cp -a "$WT/." "$TEST_ROOT/attached/"
+WT="$TEST_ROOT/attached"
+mkdir -p "$WT/specs/custom" "$MAIN/specs/custom/spec.md" "$MAIN/.specify/extensions"
+echo "uncommitted spec" > "$WT/specs/custom/spec.md"
+echo "worktree plan" > "$WT/specs/custom/plan.md"
+echo "original plan" > "$MAIN/specs/custom/plan.md"
+echo "blocks replacing the directory" > "$MAIN/specs/custom/spec.md/blocker"
+echo worktree-state > "$WT/.specify/.spex-state"
+echo main-state > "$MAIN/.specify/.spex-state"
+cp -a "$REPO_ROOT/spex/extensions/spex" "$MAIN/.specify/extensions/spex"
+
+awk '/^### Worktree cleanup after a merge$/ { section=1; next }
+     section && /^```bash$/ { block=1; next }
+     block && /^```$/ { exit }
+     block { print }' "$REPO_ROOT/spex/extensions/spex/commands/speckit.spex.finish.md" > "$TEST_ROOT/finish.sh"
+assert_eq "shipped cleanup block found" "yes" "$([ -s "$TEST_ROOT/finish.sh" ] && echo yes || echo no)"
+
+# Simulate an installed legacy hook and an unrelated post-Finish hook.
+printf '%s\n' 'for HOOK_COMMAND in speckit.spex.flow-state example.after-finish; do' \
+  '  HOOK_ARGS=cleanup' >> "$TEST_ROOT/finish.sh"
+awk '/Skip the legacy Spex state cleanup hook/ { section=1; next }
+     section && /^[[:space:]]*```bash$/ { block=1; next }
+     block && /^[[:space:]]*```$/ { exit }
+     block { print }' "$REPO_ROOT/spex/extensions/spex/commands/speckit.spex.finish.md" > "$TEST_ROOT/hook-filter.sh"
+assert_eq "legacy hook filter found" "yes" "$([ -s "$TEST_ROOT/hook-filter.sh" ] && echo yes || echo no)"
+cat "$TEST_ROOT/hook-filter.sh" >> "$TEST_ROOT/finish.sh"
+cat >> "$TEST_ROOT/finish.sh" <<'HOOKS'
+  case "$HOOK_COMMAND" in
+    speckit.spex.flow-state) bash .specify/extensions/spex/scripts/spex-flow-state.sh "$HOOK_ARGS" ;;
+    example.after-finish) echo "unrelated hook ran" ;;
+  esac
+done
+HOOKS
+
+run_finish_cleanup() {
+  DETACH_RC=0 MAIN_WORKTREE="$MAIN" WORKTREE_PATH="$WT" \
+    CURRENT_BRANCH=feature FEATURE_DIR=specs/custom SHIP_STATE_FILE="$MAIN/.specify/.spex-state" \
+    bash "$TEST_ROOT/finish.sh"
+}
+
+EXIT=0
+OUT=$(run_finish_cleanup 2>&1) || EXIT=$?
+assert_eq "finish stops on copy failure" "1" "$EXIT"
+assert_contains "finish reports the retained worktree" "Worktree kept at $WT" "$OUT"
+assert_eq "uncopied spec remains" "uncommitted spec" "$(cat "$WT/specs/custom/spec.md")"
+assert_eq "worktree state remains" "worktree-state" "$(cat "$WT/.specify/.spex-state")"
+assert_eq "main state remains" "main-state" "$(cat "$MAIN/.specify/.spex-state")"
+assert_eq "local feature branch remains" "yes" "$(git -C "$MAIN" show-ref --verify --quiet refs/heads/feature && echo yes || echo no)"
+
+rmdir_blocker="$MAIN/specs/custom/spec.md"
+rm "$rmdir_blocker/blocker"
+rmdir "$MAIN/specs/custom/spec.md"
+successor_state='{"mode":"ship","stage":"implement","status":"running"}'
+printf '%s\n' "$successor_state" > "$MAIN/.specify/.spex-state"
+echo "new main plan" > "$MAIN/specs/custom/plan.md"
+EXIT=0
+OUT=$(run_finish_cleanup 2>&1) || EXIT=$?
+assert_eq "finish stops on a newer overlapping edit" "1" "$EXIT"
+assert_contains "conflict names the changed spec" "plan.md changed in the main checkout" "$OUT"
+assert_eq "newer main edit survives" "new main plan" "$(cat "$MAIN/specs/custom/plan.md")"
+assert_eq "worktree version survives" "worktree plan" "$(cat "$WT/specs/custom/plan.md")"
+assert_eq "retry keeps both versions for reconciliation" "yes" "$([ -d "$WT" ] && echo yes || echo no)"
+assert_eq "no further specs copied before reconciliation" "no" "$([ -e "$MAIN/specs/custom/spec.md" ] && echo yes || echo no)"
+
+cp "$MAIN/specs/custom/plan.md" "$WT/specs/custom/plan.md"
+EXIT=0
+OUT=$(run_finish_cleanup 2>&1) || EXIT=$?
+assert_eq "finish succeeds after reconciliation" "0" "$EXIT"
+assert_eq "spec preserved before removal" "uncommitted spec" "$(cat "$MAIN/specs/custom/spec.md")"
+assert_eq "worktree removed" "no" "$([ -e "$WT" ] && echo yes || echo no)"
+assert_eq "new main state survived the retry and hooks" "$successor_state" "$(cat "$MAIN/.specify/.spex-state")"
+assert_contains "unrelated hook still runs" "unrelated hook ran" "$OUT"
 cleanup
 
 # ─── Summary ───

@@ -150,6 +150,15 @@ run_wt() {
   OUT=$(cd "$dir" && bash "$WT_SCRIPT" "$@" 2>&1) || RC=$?
 }
 
+# Both backends must propagate a copy failure to prepare's rollback.
+stub_config_copy_failure() {
+  mkdir -p "$TMPROOT/bin"
+  for command in rsync tar; do
+    printf '#!/bin/sh\nexit 1\n' > "$TMPROOT/bin/$command"
+    chmod +x "$TMPROOT/bin/$command"
+  done
+}
+
 # First stdout line of the last run.
 status_line() {
   printf '%s\n' "$OUT" | grep -E '^WORKTREE_[A-Z]+' | head -1
@@ -878,7 +887,7 @@ assert_eq "only the main worktree" "1" "$(wt_count)"
 
 echo "Test: early-mode rollback when copying the configuration fails"
 make_repo
-mkdir -p "$TMPROOT/bin"; printf '#!/bin/sh\nexit 1\n' > "$TMPROOT/bin/rsync"; chmod +x "$TMPROOT/bin/rsync"
+stub_config_copy_failure
 HEAD_BEFORE=$(main_head); REFLOG_BEFORE=$(main_reflog_top); STATUS_BEFORE=$(main_status)
 RC=0; OUT=$(cd "$REPO" && PATH="$TMPROOT/bin:$PATH" bash "$WT_SCRIPT" prepare --short-name x 2>&1) || RC=$?
 assert_eq "exit code" "1" "$RC"
@@ -892,7 +901,7 @@ assert_eq "main status unchanged" "$STATUS_BEFORE" "$(main_status)"
 
 echo "Test: late-mode rollback when copying the configuration fails"
 make_repo
-mkdir -p "$TMPROOT/bin"; printf '#!/bin/sh\nexit 1\n' > "$TMPROOT/bin/rsync"; chmod +x "$TMPROOT/bin/rsync"
+stub_config_copy_failure
 git -C "$REPO" checkout -q -b 057-x
 RC=0; OUT=$(cd "$REPO" && PATH="$TMPROOT/bin:$PATH" bash "$WT_SCRIPT" prepare --short-name x 2>&1) || RC=$?
 assert_eq "exit code" "1" "$RC"
@@ -917,6 +926,31 @@ run_wt "$REPO" prepare --short-name x
 assert_eq "exit code" "1" "$RC"
 assert_eq "only the main worktree" "1" "$(wt_count)"
 assert_no_file "no command ran" "$REPO/PWNED"
+
+echo "Test: prepare copies config without copying other sessions or worktrees"
+make_repo
+mkdir -p "$REPO/.specify/extensions/git/.git" "$REPO/.specify/.cache" "$REPO/.claude/worktrees" "$REPO/.claude/tools/worktrees"
+echo config > "$REPO/.specify/.cache/config-state.json"
+echo nested > "$REPO/.specify/extensions/git/.pr-triage-state.json"
+echo session > "$REPO/.specify/.pr-triage-state.json"
+echo session > "$REPO/.specify/.example-state.json"
+echo '{"mode":"ship","stage":"review"}' > "$REPO/.specify/.spex-state"
+echo other > "$REPO/.claude/worktrees/sentinel"
+echo nested > "$REPO/.claude/tools/worktrees/keep"
+run_wt "$REPO" prepare --short-name x
+WT=$(status_field path)
+assert_eq "prepare succeeds" "0" "$RC"
+assert_file "claude settings copied" "$WT/.claude/settings.json"
+assert_file "specify registry copied" "$WT/.specify/extensions/.registry"
+assert_file "nested state filename copied" "$WT/.specify/extensions/git/.pr-triage-state.json"
+assert_file "state-like name under a hidden directory copied" "$WT/.specify/.cache/config-state.json"
+assert_file "nested worktrees directory copied" "$WT/.claude/tools/worktrees/keep"
+assert_no_file "nested .git excluded" "$WT/.specify/extensions/git/.git"
+assert_no_file "root triage state excluded" "$WT/.specify/.pr-triage-state.json"
+assert_no_file "root session files excluded" "$WT/.specify/.example-state.json"
+assert_no_file "other ship state excluded" "$WT/.specify/.spex-state"
+assert_file "other ship state stays in main" "$REPO/.specify/.spex-state"
+assert_no_file "root worktrees directory excluded" "$WT/.claude/worktrees"
 
 echo "Test: prepare keeps tracked config at the worktree's commit"
 make_repo
