@@ -33,13 +33,17 @@ ship_state() {
 }
 
 # Run the statusline like Claude Code does: process CWD is the session's
-# current directory, CLAUDE_PROJECT_DIR is the launch directory, and the
-# JSON arrives on stdin slightly after the process starts.
+# current directory, and the JSON arrives on stdin slightly after startup.
 run_statusline() {
   local cwd="$1" project="$2"
+  local launch_env="${3-$project}"
+  local -a environment=(env -u SHIP_STATE_FILE -u CLAUDE_PROJECT_DIR)
+  if [ -n "$launch_env" ]; then
+    environment+=("CLAUDE_PROJECT_DIR=$launch_env")
+  fi
   local json
   json=$(printf '{"workspace":{"current_dir":"%s","project_dir":"%s"},"context_window":{"used_percentage":42}}' "$cwd" "$project")
-  (cd "$cwd" && (sleep 0.1; echo "$json") | env -u SHIP_STATE_FILE CLAUDE_PROJECT_DIR="$project" bash "$STATUSLINE" 2>/dev/null || true) \
+  (cd "$cwd" && (sleep 0.1; echo "$json") | "${environment[@]}" bash "$STATUSLINE" 2>/dev/null || true) \
     | sed $'s/\033\\[[0-9;]*m//g'
 }
 
@@ -391,6 +395,13 @@ assert_contains "launch project line displays" "launch-line" "$OUT"
 assert_not_contains "session checkout root does not replace it" "checkout-line" "$OUT"
 OUT=$(run_statusline "$WT1/src" "$MAIN")
 assert_contains "launch project line displays from a subdirectory" "launch-line" "$OUT"
+OUT=$(run_statusline "$WT1/src" "$MAIN" "")
+assert_contains "the status-line payload locates the launch project without an environment variable" "launch-line" "$OUT"
+OUT=$(run_statusline "$WT1" "$MAIN" "$WT1")
+assert_contains "the payload takes priority over the environment" "launch-line" "$OUT"
+assert_not_contains "a different environment path does not replace the launch command" "checkout-line" "$OUT"
+OUT=$(run_statusline "$WT1/src" "" "$MAIN")
+assert_contains "the environment is used when the payload has no launch directory" "launch-line" "$OUT"
 rm "$launch_chain"
 OUT=$(run_statusline "$WT1" "$MAIN")
 assert_contains "current checkout supplies the fallback" "checkout-line" "$OUT"

@@ -48,9 +48,15 @@ elif [ -f "$SESSION_ROOT/.specify/.spex-state" ]; then
   STATE_FILE="$SESSION_ROOT/.specify/.spex-state"
 fi
 
-# The saved chain belongs to the project that launched Claude Code.
+# Use Claude Code's status-line input to find the launch project even when the
+# process starts in a subdirectory and CLAUDE_PROJECT_DIR is unset.
+LAUNCH_DIR=""
+if [ -n "$STDIN_JSON" ]; then
+  LAUNCH_DIR=$(printf '%s\n' "$STDIN_JSON" | jq -r '.workspace.project_dir | strings' 2>/dev/null)
+fi
+LAUNCH_DIR="${LAUNCH_DIR:-${CLAUDE_PROJECT_DIR:-.}}"
 CHAIN_FILE=""
-for settings_dir in "${CLAUDE_PROJECT_DIR:-.}/.claude" ".claude"; do
+for settings_dir in "$LAUNCH_DIR/.claude" ".claude"; do
   for candidate in "$settings_dir/.spex-previous-statusline" "$settings_dir/.spex-inherited-statusline"; do
     if [ -f "$candidate" ] && [ -s "$candidate" ]; then
       CHAIN_FILE="$candidate"
