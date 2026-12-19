@@ -42,7 +42,30 @@ if [ ! -d "$SRC" ]; then
 fi
 
 DEST="$MAIN/$FEATURE_DIR"
-. "$(dirname "$0")/spex-copy-tree.sh"
+SCRIPT_DIR=$(dirname "$0")
+
+# Keep the first destination snapshot with the worktree until Git removes it.
+if GIT_DIR_PATH=$(git -C "$WORKTREE" rev-parse --absolute-git-dir 2>/dev/null); then
+  RETRY_JOURNAL="$GIT_DIR_PATH/spex-finish-retry.json"
+else
+  mkdir -p "$WORKTREE/.specify" || exit 1
+  RETRY_JOURNAL="$WORKTREE/.specify/.spex-finish-retry.json"
+fi
+
+PYTHON=""
+for command in py python3 python; do
+  if command -v "$command" >/dev/null 2>&1; then
+    PYTHON=$command
+    break
+  fi
+done
+if [ -z "$PYTHON" ]; then
+  echo 'preserve: Python is needed to check Finish retries.' >&2
+  exit 1
+fi
+"$PYTHON" "$SCRIPT_DIR/spex-finish-retry.py" "$SRC" "$DEST" "$RETRY_JOURNAL" || exit 1
+
+. "$SCRIPT_DIR/spex-copy-tree.sh"
 if spex_copy_tree preserve "$SRC" "$DEST"; then
   echo "PRESERVED $FEATURE_DIR"
   exit 0

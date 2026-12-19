@@ -564,7 +564,7 @@ When ready to land:
 
 ### Worktree cleanup after a merge
 
-Use this block after Option A or B merges a feature that has a worktree. On failure, stop and report the path of the retained worktree. Leave the local branch and state in place if preservation fails, and skip Phase 6 and post-completion hooks.
+Use this block after Option A or B merges a feature that has a worktree. On failure, stop and report the path of the retained worktree. Leave the local branch and state in place if preservation fails, and skip Phase 6 and post-completion hooks. If the copy reports a spec changed in the main checkout, reconcile that file in both checkouts before retrying.
 
 ```bash
 cd "$MAIN_WORKTREE" || exit 1
@@ -609,6 +609,16 @@ This removes the state file, which dismisses the status line.
 - If it exists, read it and look for entries under the `hooks.after_finish` key
 - If the YAML cannot be parsed or is invalid, skip hook checking silently and continue normally
 - Filter out hooks where `enabled` is explicitly `false`. Treat hooks without an `enabled` field as enabled by default.
+- Skip the legacy Spex state cleanup hook. Phase 6 and worktree cleanup already handle the finishing run's state. An older extension registration may still list this hook.
+
+  For each enabled hook, use its registered command and arguments as `HOOK_COMMAND` and `HOOK_ARGS`:
+
+  ```bash
+  if [ "$HOOK_COMMAND" = "speckit.spex.flow-state" ] && [ "$HOOK_ARGS" = "cleanup" ]; then
+    continue
+  fi
+  ```
+
 - For each remaining hook, do **not** attempt to interpret or evaluate hook `condition` expressions:
   - If the hook has no `condition` field, or it is null/empty, treat the hook as executable
   - If the hook defines a non-empty `condition`, skip the hook and leave condition evaluation to the HookExecutor implementation

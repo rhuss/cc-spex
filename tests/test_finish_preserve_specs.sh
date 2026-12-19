@@ -161,6 +161,8 @@ cp -a "$WT/." "$TEST_ROOT/attached/"
 WT="$TEST_ROOT/attached"
 mkdir -p "$WT/specs/custom" "$MAIN/specs/custom/spec.md" "$MAIN/.specify/extensions"
 echo "uncommitted spec" > "$WT/specs/custom/spec.md"
+echo "worktree plan" > "$WT/specs/custom/plan.md"
+echo "original plan" > "$MAIN/specs/custom/plan.md"
 echo "blocks replacing the directory" > "$MAIN/specs/custom/spec.md/blocker"
 echo worktree-state > "$WT/.specify/.spex-state"
 echo main-state > "$MAIN/.specify/.spex-state"
@@ -171,6 +173,23 @@ awk '/^### Worktree cleanup after a merge$/ { section=1; next }
      block && /^```$/ { exit }
      block { print }' "$REPO_ROOT/spex/extensions/spex/commands/speckit.spex.finish.md" > "$TEST_ROOT/finish.sh"
 assert_eq "shipped cleanup block found" "yes" "$([ -s "$TEST_ROOT/finish.sh" ] && echo yes || echo no)"
+
+# Simulate an installed legacy hook and an unrelated post-Finish hook.
+printf '%s\n' 'for HOOK_COMMAND in speckit.spex.flow-state example.after-finish; do' \
+  '  HOOK_ARGS=cleanup' >> "$TEST_ROOT/finish.sh"
+awk '/Skip the legacy Spex state cleanup hook/ { section=1; next }
+     section && /^[[:space:]]*```bash$/ { block=1; next }
+     block && /^[[:space:]]*```$/ { exit }
+     block { print }' "$REPO_ROOT/spex/extensions/spex/commands/speckit.spex.finish.md" > "$TEST_ROOT/hook-filter.sh"
+assert_eq "legacy hook filter found" "yes" "$([ -s "$TEST_ROOT/hook-filter.sh" ] && echo yes || echo no)"
+cat "$TEST_ROOT/hook-filter.sh" >> "$TEST_ROOT/finish.sh"
+cat >> "$TEST_ROOT/finish.sh" <<'HOOKS'
+  case "$HOOK_COMMAND" in
+    speckit.spex.flow-state) bash .specify/extensions/spex/scripts/spex-flow-state.sh "$HOOK_ARGS" ;;
+    example.after-finish) echo "unrelated hook ran" ;;
+  esac
+done
+HOOKS
 
 run_finish_cleanup() {
   DETACH_RC=0 MAIN_WORKTREE="$MAIN" WORKTREE_PATH="$WT" \
@@ -187,15 +206,29 @@ assert_eq "worktree state remains" "worktree-state" "$(cat "$WT/.specify/.spex-s
 assert_eq "main state remains" "main-state" "$(cat "$MAIN/.specify/.spex-state")"
 assert_eq "local feature branch remains" "yes" "$(git -C "$MAIN" show-ref --verify --quiet refs/heads/feature && echo yes || echo no)"
 
-rm "$MAIN/specs/custom/spec.md/blocker"
+rmdir_blocker="$MAIN/specs/custom/spec.md"
+rm "$rmdir_blocker/blocker"
 rmdir "$MAIN/specs/custom/spec.md"
-echo "another session started" > "$MAIN/.specify/.spex-state"
+successor_state='{"mode":"ship","stage":"implement","status":"running"}'
+printf '%s\n' "$successor_state" > "$MAIN/.specify/.spex-state"
+echo "new main plan" > "$MAIN/specs/custom/plan.md"
 EXIT=0
 OUT=$(run_finish_cleanup 2>&1) || EXIT=$?
-assert_eq "finish succeeds when the copy can complete" "0" "$EXIT"
+assert_eq "finish stops on a newer overlapping edit" "1" "$EXIT"
+assert_contains "conflict names the changed spec" "plan.md changed in the main checkout" "$OUT"
+assert_eq "newer main edit survives" "new main plan" "$(cat "$MAIN/specs/custom/plan.md")"
+assert_eq "worktree version survives" "worktree plan" "$(cat "$WT/specs/custom/plan.md")"
+assert_eq "retry keeps both versions for reconciliation" "yes" "$([ -d "$WT" ] && echo yes || echo no)"
+assert_eq "no further specs copied before reconciliation" "no" "$([ -e "$MAIN/specs/custom/spec.md" ] && echo yes || echo no)"
+
+cp "$MAIN/specs/custom/plan.md" "$WT/specs/custom/plan.md"
+EXIT=0
+OUT=$(run_finish_cleanup 2>&1) || EXIT=$?
+assert_eq "finish succeeds after reconciliation" "0" "$EXIT"
 assert_eq "spec preserved before removal" "uncommitted spec" "$(cat "$MAIN/specs/custom/spec.md")"
 assert_eq "worktree removed" "no" "$([ -e "$WT" ] && echo yes || echo no)"
-assert_eq "new main state survived the retry" "another session started" "$(cat "$MAIN/.specify/.spex-state")"
+assert_eq "new main state survived the retry and hooks" "$successor_state" "$(cat "$MAIN/.specify/.spex-state")"
+assert_contains "unrelated hook still runs" "unrelated hook ran" "$OUT"
 cleanup
 
 # ─── Summary ───
