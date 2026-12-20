@@ -9,6 +9,7 @@ making the validation logic reusable across agent adapters.
 """
 import json
 import os
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -128,7 +129,9 @@ def main():
     ) if (cwd / '.claude' / 'commands').is_dir() else False
 
     # Resolve script paths
-    init_script = plugin_root / 'scripts' / 'spex-init.sh'
+    # Match the canonical, shell-quoted path used by the Standard approval.
+    init_script = (plugin_root / 'scripts' / 'spex-init.sh').resolve().as_posix()
+    init_command = shlex.quote(init_script)
 
     # Parse init arguments (--refresh, --update)
     init_args = ''
@@ -154,7 +157,7 @@ A PreToolUse hook will BLOCK any other tool call until the Skill tool is invoked
 <session-id>{session_id}</session-id>
 <spex-configured>{str(spex_configured).lower()}</spex-configured>
 <spex-initialized>{str(spex_initialized).lower()}</spex-initialized>
-<spex-init-command>{init_script}{init_args}</spex-init-command>
+<spex-init-command>{init_command}{init_args}</spex-init-command>
 </spex-context>{enforcement}"""
 
     response = {

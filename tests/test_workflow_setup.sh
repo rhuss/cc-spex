@@ -148,10 +148,12 @@ tmp_source_case() {
   cp -R "$REPO_ROOT/spex/." "$copy/"
   project="$(new_project "tmp-source-$label")"
 
-  out="$(TMPDIR="$tmpdir" setup_in "$project" "$copy" \
-    -i integration=claude -i extensions=recommended -i security=safe)" ||
+  out="$(TMPDIR="$tmpdir" CLAUDE_PLUGIN_ROOT= setup_in "$project" "$copy" \
+    -i integration=claude -i extensions=recommended -i security=autonomous)" ||
     fail "$label: setup from $copy failed: $(cat "$project.log")"
   assert_completed "$label" "$out"
+  jq -e '.permissions.allow == ["Skill", "Bash(specify *)"]' "$project/.claude/settings.local.json" >/dev/null ||
+    fail "$label: setup from a temporary source approved an init script"
   for ext in $ALL_SPEX_EXTENSIONS; do
     [ -f "$project/.specify/extensions/$ext/extension.yml" ] ||
       fail "$label: extension $ext not installed from $copy"
@@ -502,6 +504,27 @@ jq -e "$LEGACY_RULES_JQ" "$yolo_settings" >/dev/null ||
 printf '%s' "$RUN_OUTPUT" | grep -qE "Permissions configured in \.claude/settings\.local\.json \([0-9]+ rules added\)" ||
   fail "yolo permissions: the setup report does not show the apply result: $RUN_OUTPUT"
 echo "PASS: security=yolo writes bare Bash, Read, Edit, Write and no Tool(*) forms"
+
+standard="$(new_project permissions-standard)"
+installed_plugin="$SCRATCH/installed Spex"
+mkdir -p "$standard/.claude" "$installed_plugin/scripts"
+cp "$SRC/scripts/spex-init.sh" "$installed_plugin/scripts/spex-init.sh"
+printf '%s' '{"permissions":{"allow":["Bash(npm test)","Bash(*spex-init.sh*)","Bash(C:/*/spex-init.sh --refresh)"]}}' \
+  > "$standard/.claude/settings.local.json"
+CLAUDE_PLUGIN_ROOT="$installed_plugin" run_case "standard permissions" "$standard" \
+  -i integration=claude -i extensions=recommended -i security=autonomous
+init_script="$installed_plugin/scripts/spex-init.sh"
+if command -v cygpath >/dev/null 2>&1; then
+  init_script=$(cygpath -am "$init_script")
+fi
+jq -e --arg command "'$init_script'" '
+  .permissions.allow == ["Bash(npm test)", "Skill", "Bash(specify *)",
+    "Bash(\($command))", "Bash(\($command) --refresh)", "Bash(\($command) --update)"]
+' "$standard/.claude/settings.local.json" >/dev/null ||
+  fail "standard permissions: expected the installed script's exact paths and preserved user rules"
+grep -qF "Removed: .claude/settings.local.json" <<<"$RUN_OUTPUT" ||
+  fail "standard permissions: the setup report omits the obsolete approvals it removed"
+echo "PASS: Standard approves only the installed init commands and removes obsolete wildcard rules"
 
 # security=safe adds no rules but still migrates legacy ones, in both files,
 # and the setup report relays the Migrated lines.

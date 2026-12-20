@@ -778,7 +778,9 @@ do_init() {
 # .claude/settings.json and .claude/settings.local.json to bare tool names.
 # Prints "Migrated: ...", "Removed: ..." or "WARNING: ..." on stderr; never fails refresh.
 migrate_permissions() {
-  sh "$(dirname "$0")/spex-permissions.sh" migrate || true
+  local scripts
+  scripts="$(dirname "$0")"
+  sh "$scripts/spex-permissions.sh" migrate --init-script "$scripts/spex-init.sh" || true
 }
 
 # --- Keep local edits to core templates (spex-preserve-templates.sh) ---
@@ -917,7 +919,8 @@ case "${1:-}" in
         # Step 2 and applies and persists the answer itself (FR-022).
         set --
         [ -f .specify/spex.json ] || set -- -i extensions=recommended -i security=safe
-        SPEX_SOURCE="$_spex_root" specify workflow run "$_setup_workflow" "$@" || _rc=$?
+        CLAUDE_PLUGIN_ROOT="$_spex_root" SPEX_SOURCE="$_spex_root" \
+          specify workflow run "$_setup_workflow" "$@" || _rc=$?
         # The workflow engine keeps step messages in the run state; print the
         # extension changes and any failed step's error (FR-018, FR-019).
         sh "$_spex_root/scripts/spex-setup-report.sh" || true

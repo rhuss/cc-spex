@@ -550,11 +550,8 @@ assert_contains "config dir: warning" "resolves to the user-level Claude setting
 # skill" below.
 YOLO=(Bash Read Edit Write Skill 'Agent(*)' WebFetch WebSearch EnterPlanMode ExitPlanMode EnterWorktree ExitWorktree)
 YOLO_JSON='["Bash","Read","Edit","Write","Skill","Agent(*)","WebFetch","WebSearch","EnterPlanMode","ExitPlanMode","EnterWorktree","ExitWorktree"]'
-INIT_RULES_JSON='"Bash(/*/spex-init.sh)","Bash(/*/spex-init.sh --refresh)","Bash(/*/spex-init.sh --update)","Bash(C:/*/spex-init.sh)","Bash(C:/*/spex-init.sh --refresh)","Bash(C:/*/spex-init.sh --update)"'
-STANDARD=(Skill 'Bash(specify *)'
-  'Bash(/*/spex-init.sh)' 'Bash(/*/spex-init.sh --refresh)' 'Bash(/*/spex-init.sh --update)'
-  'Bash(C:/*/spex-init.sh)' 'Bash(C:/*/spex-init.sh --refresh)' 'Bash(C:/*/spex-init.sh --update)')
-STANDARD_JSON='["Skill","Bash(specify *)",'"$INIT_RULES_JSON"']'
+STANDARD=(Skill 'Bash(specify *)')
+STANDARD_JSON='["Skill","Bash(specify *)"]'
 # The YOLO list as earlier spex versions left it (merged with `unique`, so sorted).
 OLD_YOLO_JSON='["Agent(*)","Bash(*)","Edit(*)","EnterPlanMode","EnterWorktree","ExitPlanMode","ExitWorktree","Read(*)","Skill","WebFetch","WebSearch","Write(*)"]'
 
@@ -575,7 +572,7 @@ make_project
 run_perms apply "${STANDARD[@]}"
 assert_eq "allow list" "$STANDARD_JSON" "$(allow .claude/settings.local.json)"
 assert_eq "no defaultMode" "false" "$(jq '.permissions | has("defaultMode")' "$PROJ/.claude/settings.local.json")"
-assert_eq "output" "Permissions configured in .claude/settings.local.json (8 rules added)" "$ERR"
+assert_eq "output" "Permissions configured in .claude/settings.local.json (2 rules added)" "$ERR"
 
 echo "Test: YOLO apply over the legacy rules leaves each bare form once (US1-3, FR-003)"
 make_project
@@ -593,8 +590,8 @@ echo "Test: existing user rules keep their order, new rules are appended (FR-017
 make_project
 put .claude/settings.local.json '{"permissions":{"allow":["Zeta","Bash(npm test)","Alpha","Skill"]}}'
 run_perms apply "${STANDARD[@]}"
-assert_eq "no sorting, Skill not duplicated" '["Zeta","Bash(npm test)","Alpha","Skill","Bash(specify *)",'"$INIT_RULES_JSON"']' "$(allow .claude/settings.local.json)"
-assert_eq "output" "Permissions configured in .claude/settings.local.json (7 rules added)" "$ERR"
+assert_eq "no sorting, Skill not duplicated" '["Zeta","Bash(npm test)","Alpha","Skill","Bash(specify *)"]' "$(allow .claude/settings.local.json)"
+assert_eq "output" "Permissions configured in .claude/settings.local.json (1 rules added)" "$ERR"
 
 echo "Test: a repeated rule argument is added once"
 make_project
@@ -666,7 +663,7 @@ put .claude/settings.local.json '{"permissions":{"allow":["Read(*)","Bash(*)","B
 run_perms apply "${STANDARD[@]}"
 APPLY_ERR=$ERR
 assert_not_contains "apply leaves settings.json alone" "settings.json" "$APPLY_ERR"
-assert_eq "apply merged into settings.local.json (legacy rules collapse)" '["Read","Bash","Bash(make *)","Skill","Bash(specify *)",'"$INIT_RULES_JSON"']' "$(allow .claude/settings.local.json)"
+assert_eq "apply merged into settings.local.json (legacy rules collapse)" '["Read","Bash","Bash(make *)","Skill","Bash(specify *)"]' "$(allow .claude/settings.local.json)"
 run_perms migrate
 assert_eq "settings.json migrated" '["Edit","Bash(team rule)"]' "$(allow .claude/settings.json)"
 assert_eq "Migrated line" "Migrated: .claude/settings.json permissions: Edit(*) -> Edit" "$ERR"
@@ -1012,31 +1009,11 @@ assert_contains "setup prompt names the destination" 'Claude Code permission rul
 assert_contains "refresh summary includes removed rules" '`Migrated:`, `Removed:` or `WARNING:`' "$(grep 'Go directly to Step 4' "$SKILL_MD")"
 assert_contains "removed rules trigger restart advice" 'or if any `Migrated:` or `Removed:` line appeared' "$(grep '^Summarize:' "$SKILL_MD")"
 
-# Check that the shipped setup and init skill both anchor the bare script call
-# and the long-form refresh and update calls.
-echo "Test: shipped Standard and YOLO lists anchor the init rule (setup.yml and the init skill)"
-ANCHORED_RULES=(
-  "'Bash(/*/spex-init.sh)'" "'Bash(/*/spex-init.sh --refresh)'" "'Bash(/*/spex-init.sh --update)'"
-  "'Bash(C:/*/spex-init.sh)'" "'Bash(C:/*/spex-init.sh --refresh)'" "'Bash(C:/*/spex-init.sh --update)'"
-)
-SHIPPED_SOURCES=(
-  "setup.yml apply calls"
-  "skill Standard block"
-  "skill YOLO block"
-)
-for source_name in "${SHIPPED_SOURCES[@]}"; do
-  case "$source_name" in
-    "setup.yml apply calls") text=$(setup_apply_lines) ;;
-    "skill Standard block") text=$(skill_block Standard) ;;
-    "skill YOLO block") text=$(skill_block YOLO) ;;
-  esac
-  for rule in "${ANCHORED_RULES[@]}"; do
-    assert_contains "$source_name has $rule" "$rule" "$text"
-  done
-  assert_not_contains "$source_name: no wildcard around the init script" "spex-init.sh*" "$text"
-  assert_not_contains "$source_name: no leading wildcard on the init script" "(*spex-init" "$text"
-  assert_not_contains "$source_name: no statusline rule" "spex-ship-statusline" "$text"
-done
+echo "Test: shipped callers delegate exact init approvals to the helper"
+assert_contains "the skill provides the installed script" '--init-script "<scripts>/spex-init.sh"' "$(skill_block Standard)"
+assert_contains "setup uses the installed plugin root" '--init-script "$CLAUDE_PLUGIN_ROOT/scripts/spex-init.sh"' "$(cat "$SETUP_YML")"
+assert_not_contains "YOLO needs no per-script approval" '--init-script' "$(skill_block YOLO)"
+assert_not_contains "setup applies no literal wildcard init rule" '/*/spex-init.sh' "$(setup_apply_lines)"
 
 echo "Test: the init skill's YOLO block writes bare rules once each (US1-1)"
 make_project
@@ -1056,6 +1033,58 @@ assert_eq "committed settings.json only migrated, no YOLO rules or mode added" '
 assert_contains "Migrated line for settings.json" "Migrated: .claude/settings.json permissions:" "$ERR"
 assert_contains "Migrated line for settings.local.json" "Migrated: .claude/settings.local.json permissions: Read(*) -> Read" "$ERR"
 assert_contains "apply result names settings.local.json" "Permissions configured in .claude/settings.local.json" "$ERR"
+
+echo "Test: Standard approves only the installed script and removes old wildcard rules"
+make_project
+installed_script="$TMPROOT/installed plugin/scripts/spex-init.sh"
+mkdir -p "$(dirname "$installed_script")"
+cp "$REPO_ROOT/spex/scripts/spex-init.sh" "$installed_script"
+expected_path="$installed_script"
+if command -v cygpath >/dev/null 2>&1; then
+  expected_path=$(cygpath -am "$installed_script")
+fi
+put .claude/settings.local.json '{"permissions":{"allow":["Bash(npm test)","Bash(*spex-init.sh*)","Bash(/*/spex-init.sh --refresh)","Bash(C:/*/spex-init.sh --update)"],"deny":["Bash(*spex-init.sh*)"]}}'
+run_perms apply --init-script "$installed_script" Skill 'Bash(specify *)'
+assert_eq "Standard succeeds" "0" "$RC"
+expected=$(jq -cn --arg script "'$expected_path'" '["Bash(npm test)", "Skill", "Bash(specify *)", "Bash(\($script))", "Bash(\($script) --refresh)", "Bash(\($script) --update)"]')
+assert_eq "only exact init commands and existing unrelated permissions remain" "$expected" "$(allow .claude/settings.local.json)"
+assert_eq "the deny list remains in place" '["Bash(*spex-init.sh*)"]' "$(jq -c '.permissions.deny' "$PROJ/.claude/settings.local.json")"
+assert_contains "the removal is reported" 'Removed: .claude/settings.local.json' "$ERR"
+before=$(sum "$PROJ/.claude/settings.local.json")
+run_perms apply --init-script "$installed_script" Skill 'Bash(specify *)'
+assert_eq "reapplying Standard leaves the file byte-identical" "$before" "$(sum "$PROJ/.claude/settings.local.json")"
+
+put .claude/settings.local.json '{"permissions":{"allow":["Bash(npm test)","Skill","Bash(specify *)","Bash(/*/spex-init.sh)"]}}'
+run_perms migrate --init-script "$installed_script"
+assert_eq "refresh replaces old Standard rules using the installed path" "$expected" "$(allow .claude/settings.local.json)"
+assert_contains "refresh reports the removed wildcard" 'Removed: .claude/settings.local.json' "$ERR"
+
+git -C "$PROJ" init -q
+put .claude/settings.local.json '{"permissions":{"allow":["Skill","Bash(/*/spex-init.sh)"]}}'
+git -C "$PROJ" add -f .claude/settings.local.json
+run_perms migrate --init-script "$installed_script"
+assert_eq "refresh removes stale rules without granting new approvals to a tracked file" '["Skill"]' "$(allow .claude/settings.local.json)"
+assert_contains "refresh reports the tracked settings refusal" 'is tracked by git' "$ERR"
+
+make_project
+unsafe_script="$TMPROOT/plugin (test)/scripts/spex-init.sh"
+mkdir -p "$(dirname "$unsafe_script")"
+cp "$REPO_ROOT/spex/scripts/spex-init.sh" "$unsafe_script"
+put .claude/settings.local.json '{"permissions":{"allow":["Bash(/*/spex-init.sh)"]}}'
+run_perms apply --init-script "$unsafe_script" Skill
+assert_eq "unrepresentable paths leave only other approved rules" '["Skill"]' "$(allow .claude/settings.local.json)"
+assert_contains "the helper warns about paths it cannot approve" 'could not approve the installed Spex init script exactly' "$ERR"
+
+echo "Test: migration removes just the old init wildcard approvals from mixed settings"
+make_project
+put .claude/settings.json '{"permissions":{"allow":["Bash(npm test)","Bash(/*/spex-init.sh*)","Bash(C:/*/spex-init.sh)"],"ask":["Bash(*spex-init.sh*)"]}}'
+put .claude/settings.local.json '{"permissions":{"allow":["Skill","Bash(/*/spex-init.sh --update)","Bash(C:/*/spex-init.sh --refresh)","Bash(/opt/custom/spex-init.sh)"]}}'
+run_perms migrate
+assert_eq "shared custom permissions are kept" '["Bash(npm test)"]' "$(allow .claude/settings.json)"
+assert_eq "local custom permissions are kept" '["Skill","Bash(/opt/custom/spex-init.sh)"]' "$(allow .claude/settings.local.json)"
+assert_eq "the ask list is kept" '["Bash(*spex-init.sh*)"]' "$(jq -c '.permissions.ask' "$PROJ/.claude/settings.json")"
+assert_contains "shared wildcard removal is reported" 'Removed: .claude/settings.json' "$ERR"
+assert_contains "local wildcard removal is reported" 'Removed: .claude/settings.local.json' "$ERR"
 
 echo "Test: usage errors exit 2 and change nothing"
 make_project

@@ -429,8 +429,10 @@ with a `Migrated:` line. The YOLO permission level now writes the bare names
 directly. If an earlier version left its permission level in the committed
 `.claude/settings.json` and the allow list there is exactly a known spex level,
 init removes those entries and reports the change with a `Removed:` line.
-A YOLO match also clears `defaultMode: bypassPermissions`. If an unrecognized
-list looks like spex permissions, init leaves it alone and prints a `WARNING:`.
+A YOLO match also clears `defaultMode: bypassPermissions`. Init removes obsolete
+Spex init wildcard approvals from both project files, including mixed allow
+lists. It preserves other rules in a mixed list and warns about any remaining
+Spex-style permissions that need review.
 
 The Standard and YOLO permission rules go to `.claude/settings.local.json`,
 the personal file that is not committed, and never to the shared
@@ -439,7 +441,8 @@ it must not reach teammates through the permission files in the repository.
 Init skips the write, with a `WARNING:`, when that file is tracked by git, not
 ignored by git, a symlink or hard link, or when Git cannot verify the
 destination. The init question names the file
-before you choose. `.specify/spex.json`
+before you choose. Standard adds init, refresh, and update approvals only
+when setup knows the installed Spex script's path. `.specify/spex.json`
 still records the requested security level, and a teammate's init applies it
 again, so do not commit a declaration with `"security": "yolo"`.
 

@@ -3,8 +3,8 @@
 # project (spec 061).
 #
 # Usage:
-#   spex-permissions.sh migrate [--root DIR]
-#   spex-permissions.sh apply [--root DIR] [--default-mode MODE] RULE...
+#   spex-permissions.sh migrate [--root DIR] [--init-script FILE]
+#   spex-permissions.sh apply [--root DIR] [--default-mode MODE] [--init-script FILE] RULE...
 #
 #   migrate  Rewrite the legacy allow rules Bash(*), Read(*), Edit(*) and
 #            Write(*) to their bare tool names in .claude/settings.json and
@@ -12,8 +12,8 @@
 #            Also removes a spex security level that an earlier version wrote
 #            into the committed .claude/settings.json: only when its allow
 #            list is exactly a known spex level. A YOLO match also clears
-#            defaultMode bypassPermissions. An unrecognized list that looks
-#            like spex permissions is left alone with a WARNING.
+#            defaultMode bypassPermissions. Obsolete init wildcard approvals
+#            are removed even in mixed lists. Unrecognized rules are kept.
 #   apply   Append each RULE that is missing to permissions.allow in
 #            .claude/settings.local.json (created when missing; the personal,
 #            uncommitted file, never the committed settings.json), keeping the order
@@ -26,6 +26,8 @@
 #   --root          Project root (default: current directory). Paths in the
 #                   output are relative to it.
 #   --default-mode  Value for permissions.defaultMode (apply only).
+#   --init-script   Installed Spex script. Apply adds exact approvals for it.
+#                   Migrate replaces obsolete approvals in personal Standard settings.
 #
 # Only the project settings files are touched, never the user-level settings
 # (~/.claude/settings.json, ~/.claude/settings.local.json, and the same files
@@ -59,8 +61,8 @@ SETTINGS_FILES=".claude/settings.json .claude/settings.local.json"
 APPLY_FILE=".claude/settings.local.json"
 
 usage_text() {
-  echo "Usage: spex-permissions.sh migrate [--root DIR]"
-  echo "       spex-permissions.sh apply [--root DIR] [--default-mode MODE] RULE..."
+  echo "Usage: spex-permissions.sh migrate [--root DIR] [--init-script FILE]"
+  echo "       spex-permissions.sh apply [--root DIR] [--default-mode MODE] [--init-script FILE] RULE..."
 }
 
 usage() {
@@ -126,6 +128,28 @@ canon() {
   esac
   printf '%s\n' "$_c"
 }
+
+# Render the literal Bash command emitted by the Claude context hook.
+# Paths that would introduce permission-rule syntax cannot be auto-approved.
+init_script_command() (
+  LC_ALL=C
+  export LC_ALL
+  installed_script=$1
+  if command -v cygpath >/dev/null 2>&1; then
+    installed_script=$(cygpath -au -- "$installed_script") || return 1
+  fi
+  [ "${installed_script##*/}" = spex-init.sh ] || return 1
+  [ -f "$installed_script" ] && [ ! -L "$installed_script" ] || return 1
+  installed_script=$(canon "$installed_script") || return 1
+  if command -v cygpath >/dev/null 2>&1; then
+    installed_script=$(cygpath -am -- "$installed_script") || return 1
+  fi
+  case "$installed_script" in
+    *'*'*|*'('*|*')'*|*"'"*|*'\'*|*[[:cntrl:]]*) return 1 ;;
+    *[!a-zA-Z0-9_@%+=:,./-]*) printf "'%s'\n" "$installed_script" ;;
+    *) printf '%s\n' "$installed_script" ;;
+  esac
+)
 
 # same_file <a> <b>: true when the canonical paths <a> and <b> name the same
 # file. Existing files are compared by identity (-ef: device and inode), which
@@ -220,6 +244,18 @@ JQ_DEFS='
 def legacy_map: {"Bash(*)": "Bash", "Read(*)": "Read", "Edit(*)": "Edit", "Write(*)": "Write"};
 def is_legacy: if type == "string" then legacy_map[.] != null else false end;
 def is_bare: . as $x | any(("Bash", "Read", "Edit", "Write"); . == $x);
+def obsolete_init_rules: [
+  "Bash(*spex-init.sh*)", "Bash(/*/spex-init.sh*)",
+  "Bash(/*/spex-init.sh)", "Bash(/*/spex-init.sh --refresh)", "Bash(/*/spex-init.sh --update)",
+  "Bash(C:/*/spex-init.sh)", "Bash(C:/*/spex-init.sh --refresh)", "Bash(C:/*/spex-init.sh --update)"
+];
+def without_obsolete_init: map(. as $rule | select(any(obsolete_init_rules[]; . == $rule) | not));
+def exact_init_rules($command):
+  if $command == "" then [] else
+    ["Bash(\($command))", "Bash(\($command) --refresh)", "Bash(\($command) --update)"]
+  end;
+def append_missing($rules):
+  reduce $rules[] as $rule (. ; if any(.[]; . == $rule) then . else . + [$rule] end);
 def mig:
   . as $a
   | (reduce ($a[] | select(is_legacy)) as $x ([]; if any(.[]; . == $x) then . else . + [$x] end)) as $p
@@ -246,8 +282,15 @@ elif (.permissions | type) != "object" then {status: "skip"}
 elif (.permissions.allow | type) != "array" then {status: "skip"}
 else
   (.permissions.allow | mig) as $m
-  | if ($m.pairs | length) == 0 then {status: "unchanged"}
-    else {status: "migrated", pairs: ($m.pairs | join(", ")), doc: (.permissions.allow = $m.list)}
+  | (if $personal then ($m.list | without_obsolete_init) else $m.list end) as $clean
+  | (($m.list | length) - ($clean | length)) as $removed
+  | if $removed == 0 and ($m.pairs | length) == 0 then {status: "unchanged"}
+    else
+      (if $removed > 0 and .permissions.defaultMode != "bypassPermissions" and ($clean | index("Bash")) == null
+       then $clean | append_missing(exact_init_rules($init_command))
+       else $clean end) as $rules
+      | {status: "migrated", pairs: ($m.pairs | join(", ")), removed: $removed,
+         doc: (.permissions.allow = $rules)}
     end
 end
 '
@@ -299,6 +342,11 @@ else
           mode_cleared: $clear,
           doc: ((.permissions.allow = []) | if $clear then del(.permissions.defaultMode) else . end)
         }
+    elif ($norm | without_obsolete_init) != $norm then
+      (.permissions.allow | without_obsolete_init) as $clean
+      | (.permissions.allow = $clean) as $doc
+      | {status: "obsolete", removed: ((.permissions.allow | length) - ($clean | length)),
+         needs_review: ($doc | looks_spex($clean)), doc: $doc}
     elif looks_spex($norm) then {status: "warn"}
     else {status: "none"}
     end
@@ -308,6 +356,14 @@ end
 # is_json_document <file>: true when the file holds exactly one JSON value.
 is_json_document() {
   jq -e -s 'length == 1' "$1" >/dev/null 2>&1
+}
+
+# Report removals so setup knows to tell the user to reload permissions.
+report_obsolete_init_rules() {
+  removed_rules=$(printf '%s' "$2" | jq -r '.removed')
+  if [ "$removed_rules" -gt 0 ]; then
+    printf 'Removed: %s permissions: %s obsolete Spex init rules\n' "$1" "$removed_rules" >&2
+  fi
 }
 
 # migrate_file <relpath>: migrate one settings file under $ROOT.
@@ -323,7 +379,19 @@ migrate_file() {
   fi
   # Shape guard inside JQ_MIGRATE: anything but an object with a
   # permissions object holding an allow array is a silent no-op.
-  _res=$(jq -c "$JQ_DEFS $JQ_MIGRATE" "$_file" 2>/dev/null) || return 0
+  _personal=false
+  _init_command=""
+  if [ "$_rel" = "$APPLY_FILE" ]; then
+    _personal=true
+    # Refresh can replace old Standard rules only in a verified personal file.
+    if [ -n "$INIT_COMMAND" ] &&
+       jq -e "$JQ_DEFS"'.permissions.allow | arrays | . != without_obsolete_init' "$_file" >/dev/null 2>&1 &&
+       apply_target_is_personal "$_file"; then
+      _init_command=$INIT_COMMAND
+    fi
+  fi
+  _res=$(jq -c --argjson personal "$_personal" --arg init_command "$_init_command" \
+    "$JQ_DEFS $JQ_MIGRATE" "$_file" 2>/dev/null) || return 0
   [ "$(printf '%s' "$_res" | jq -r '.status')" = migrated ] || return 0
   _pairs=$(printf '%s' "$_res" | jq -r '.pairs') || return 0
   _doc=$(printf '%s' "$_res" | jq '.doc') || return 0
@@ -331,16 +399,18 @@ migrate_file() {
     warn "could not write $_rel; permission rules not migrated"
     return 0
   fi
-  printf 'Migrated: %s permissions: %s\n' "$_rel" "$_pairs" >&2
+  if [ -n "$_pairs" ]; then
+    printf 'Migrated: %s permissions: %s\n' "$_rel" "$_pairs" >&2
+  fi
+  report_obsolete_init_rules "$_rel" "$_res"
 }
 
 # downgrade_committed_file: an earlier spex version wrote its security level
 # (YOLO or Standard) into the committed .claude/settings.json, where it reaches
 # every clone (issue #62). When the allow list there is exactly a known spex
 # level, remove those entries and clear defaultMode bypassPermissions (YOLO
-# only). Anything else is left untouched; a WARNING is printed when it still
-# looks like spex permissions. The personal settings.local.json is never
-# downgraded: that is where the level belongs now.
+# only). In mixed lists, remove just the obsolete init wildcard approvals
+# and warn about any remaining Spex-style rules that need review.
 downgrade_committed_file() {
   _rel=".claude/settings.json"
   [ -f "$ROOT/$_rel" ] || return 0
@@ -357,12 +427,19 @@ downgrade_committed_file() {
       warn "$_rel holds spex-style permissions that match no known spex level; left unchanged. Review it by hand: a committed file reaches every clone of the project"
       return 0
       ;;
-    match) ;;
+    match|obsolete) ;;
     *) return 0 ;;
   esac
   _doc=$(printf '%s' "$_res" | jq '.doc') || return 0
   if ! printf '%s\n' "$_doc" | safe_write "$_file"; then
     warn "could not write $_rel; spex permissions not removed"
+    return 0
+  fi
+  if [ "$_status" = obsolete ]; then
+    report_obsolete_init_rules "$_rel" "$_res"
+    if [ "$(printf '%s' "$_res" | jq -r '.needs_review')" = true ]; then
+      warn "$_rel still holds spex-style permissions that match no known spex level; review the remaining rules by hand"
+    fi
     return 0
   fi
   _level=$(printf '%s' "$_res" | jq -r '.level')
@@ -398,13 +475,15 @@ elif ((.permissions // {}) | has("allow")) and ((.permissions.allow | type) != "
 else
   (.permissions.allow // []) as $orig
   | ($orig | mig) as $before
-  | (reduce $rules[] as $r ($orig; if any(.[]; . == $r) then . else . + [$r] end) | mig) as $after
-  | ([$after.list[] | . as $e | select(($before.list | any(.[]; . == $e)) | not)] | length) as $n
-  | ((if $mode == "" then . else .permissions.defaultMode = $mode end) | .permissions.allow = $after.list) as $doc
+  | ($orig | append_missing($rules + exact_init_rules($init_command)) | mig) as $after
+  | ($after.list | without_obsolete_init) as $clean
+  | ([$clean[] | . as $e | select(($before.list | any(.[]; . == $e)) | not)] | length) as $n
+  | ((if $mode == "" then . else .permissions.defaultMode = $mode end) | .permissions.allow = $clean) as $doc
   | {
       status: (if $doc == . then "unchanged" else "changed" end),
       mode_set: ($mode != "" and ((.permissions // {}).defaultMode != $mode)),
       n: $n,
+      removed: (($before.list | length) - ($before.list | without_obsolete_init | length)),
       pairs: ($after.pairs | join(", ")),
       doc: $doc
     }
@@ -542,9 +621,11 @@ do_apply() {
       warn "$_rel is not valid JSON; permissions not applied"
       return 0
     fi
-    _res=$(jq -c --argjson rules "$_rules" --arg mode "$DEFAULT_MODE" "$JQ_DEFS $JQ_APPLY" "$_file" 2>/dev/null)
+    _res=$(jq -c --argjson rules "$_rules" --arg mode "$DEFAULT_MODE" --arg init_command "$INIT_COMMAND" \
+      "$JQ_DEFS $JQ_APPLY" "$_file" 2>/dev/null)
   else
-    _res=$(printf '{}' | jq -c --argjson rules "$_rules" --arg mode "$DEFAULT_MODE" "$JQ_DEFS $JQ_APPLY" 2>/dev/null)
+    _res=$(printf '{}' | jq -c --argjson rules "$_rules" --arg mode "$DEFAULT_MODE" --arg init_command "$INIT_COMMAND" \
+      "$JQ_DEFS $JQ_APPLY" 2>/dev/null)
   fi
   [ -n "$_res" ] || { warn "could not process $_rel; permissions not applied"; return 0; }
 
@@ -565,6 +646,7 @@ do_apply() {
     if [ -n "$_pairs" ]; then
       printf 'Migrated: %s permissions: %s\n' "$_rel" "$_pairs" >&2
     fi
+    report_obsolete_init_rules "$_rel" "$_res"
     if [ "$(printf '%s' "$_res" | jq -r '.mode_set')" = true ]; then
       printf 'Default mode set to %s in %s\n' "$DEFAULT_MODE" "$_rel" >&2
     fi
@@ -591,6 +673,8 @@ esac
 
 ROOT="."
 DEFAULT_MODE=""
+INIT_SCRIPT=""
+INIT_COMMAND=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --root)
@@ -602,6 +686,11 @@ while [ $# -gt 0 ]; do
       [ "$SUBCOMMAND" = apply ] || { echo "ERROR: --default-mode is only valid for apply" >&2; usage; }
       [ $# -ge 2 ] && [ -n "$2" ] || { echo "ERROR: --default-mode needs a value" >&2; usage; }
       DEFAULT_MODE=$2
+      shift 2
+      ;;
+    --init-script)
+      [ $# -ge 2 ] && [ -n "$2" ] || { echo "ERROR: --init-script needs a file" >&2; usage; }
+      INIT_SCRIPT=$2
       shift 2
       ;;
     --)
@@ -639,6 +728,10 @@ if ! command -v jq >/dev/null 2>&1; then
   fi
   echo "ERROR: jq is required" >&2
   exit 1
+fi
+
+if [ -n "$INIT_SCRIPT" ] && ! INIT_COMMAND=$(init_script_command "$INIT_SCRIPT"); then
+  warn "could not approve the installed Spex init script exactly; init commands may prompt"
 fi
 
 case "$SUBCOMMAND" in

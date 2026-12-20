@@ -100,6 +100,22 @@ else
   echo "  PASS: no state file created"; PASS=$((PASS + 1))
 fi
 
+echo "Test: Claude emits the exact quoted init command for a plugin path with spaces"
+P="$TMPROOT/quoted-init"; make_project "$P" ""
+plugin="$TMPROOT/installed Spex"
+mkdir -p "$plugin/scripts" "$plugin/skills/init"
+cp -R "$REPO_ROOT/spex/scripts/hooks" "$plugin/scripts/"
+cp "$REPO_ROOT/spex/scripts/spex-init.sh" "$plugin/scripts/"
+cp "$REPO_ROOT/spex/skills/init/SKILL.md" "$plugin/skills/init/"
+script_path="$(cd "$plugin/scripts" && pwd -P)/spex-init.sh"
+if command -v cygpath >/dev/null 2>&1; then
+  script_path=$(cygpath -am "$script_path")
+fi
+command_line=$(run_hook "$plugin/scripts/hooks/context-hook.py" "$P" "/spex:init --refresh" |
+  jq -r '.hookSpecificOutput.additionalContext' |
+  sed -n 's|^<spex-init-command>\(.*\)</spex-init-command>$|\1|p')
+assert_eq "the whole installed path is one quoted argument" "'$script_path' --refresh" "$command_line"
+
 echo ""
 echo "Results: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

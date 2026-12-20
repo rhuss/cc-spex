@@ -75,20 +75,15 @@ Run the block as one Bash call so `set -e` stops it before `persist` when a step
 
 - **Standard**:
   ```bash
-  sh "<scripts>/spex-permissions.sh" apply \
-    Skill 'Bash(specify *)' \
-    'Bash(/*/spex-init.sh)' 'Bash(/*/spex-init.sh --refresh)' 'Bash(/*/spex-init.sh --update)' \
-    'Bash(C:/*/spex-init.sh)' 'Bash(C:/*/spex-init.sh --refresh)' 'Bash(C:/*/spex-init.sh --update)'
+  sh "<scripts>/spex-permissions.sh" apply --init-script "<scripts>/spex-init.sh" \
+    Skill 'Bash(specify *)'
   sh "<scripts>/spex-permissions.sh" migrate
   ```
-  The init rules match the bare script and its long-form refresh and update flags on absolute POSIX and Windows drive C: paths. Anchoring the script name keeps other commands that merely contain `spex-init.sh` from matching. The status line runs as a `statusLine` command, so it needs no Bash rule.
+  The permission helper approves the installed script's exact path for init, refresh, and update. It removes wildcard approvals written by older versions. The status line runs as a `statusLine` command, so it needs no Bash rule.
 - **YOLO**:
   ```bash
   sh "<scripts>/spex-permissions.sh" apply --default-mode bypassPermissions \
-    Bash Read Edit Write WebFetch WebSearch Skill \
-    'Bash(specify *)' \
-    'Bash(/*/spex-init.sh)' 'Bash(/*/spex-init.sh --refresh)' 'Bash(/*/spex-init.sh --update)' \
-    'Bash(C:/*/spex-init.sh)' 'Bash(C:/*/spex-init.sh --refresh)' 'Bash(C:/*/spex-init.sh --update)'
+    Bash Read Edit Write WebFetch WebSearch Skill 'Bash(specify *)'
   sh "<scripts>/spex-permissions.sh" migrate
   ```
   Note: `defaultMode: "bypassPermissions"` skips all permission prompts. The broad `allow` rules serve as additional fallback. Use this for unattended ship pipelines or when you trust the agent fully. The bare tool names `Bash`, `Read`, `Edit` and `Write` allow the tool for every command and every path, including sibling worktrees outside the working directory. Never write `Bash(*)`, `Read(*)`, `Edit(*)` or `Write(*)` instead: current Claude Code releases flag these forms, and `Read(*)`, `Edit(*)` and `Write(*)` only cover the working directories there.
