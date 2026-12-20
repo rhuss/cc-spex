@@ -1012,9 +1012,8 @@ assert_contains "setup prompt names the destination" 'Claude Code permission rul
 assert_contains "refresh summary includes removed rules" '`Migrated:`, `Removed:` or `WARNING:`' "$(grep 'Go directly to Step 4' "$SKILL_MD")"
 assert_contains "removed rules trigger restart advice" 'or if any `Migrated:` or `Removed:` line appeared' "$(grep '^Summarize:' "$SKILL_MD")"
 
-# The init rules are anchored to the exact calls the context hook emits, and
-# checked on the files that really ship (setup.yml and the init skill), not on a
-# copy of the list inside this test.
+# Check that the shipped setup and init skill both anchor the bare script call
+# and the long-form refresh and update calls.
 echo "Test: shipped Standard and YOLO lists anchor the init rule (setup.yml and the init skill)"
 ANCHORED_RULES=(
   "'Bash(/*/spex-init.sh)'" "'Bash(/*/spex-init.sh --refresh)'" "'Bash(/*/spex-init.sh --update)'"

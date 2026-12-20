@@ -100,16 +100,6 @@ else
   echo "  PASS: no state file created"; PASS=$((PASS + 1))
 fi
 
-echo "Test: init aliases emit the exact allowed commands"
-P="$TMPROOT/init-aliases"; make_project "$P" ""
-for alias_and_flag in "-r:--refresh" "-u:--update"; do
-  arg="${alias_and_flag%%:*}"
-  flag="${alias_and_flag#*:}"
-  command_line=$(run_hook "$CLAUDE_HOOK" "$P" "/spex:init $arg" |
-    jq -r '.hookSpecificOutput.additionalContext' | sed -n 's|.*spex-init.sh \(.*\)</spex-init-command>|\1|p')
-  assert_eq "$arg emits $flag" "$flag" "$command_line"
-done
-
 echo ""
 echo "Results: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

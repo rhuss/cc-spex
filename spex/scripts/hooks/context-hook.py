@@ -133,11 +133,10 @@ def main():
     # Parse init arguments (--refresh, --update)
     init_args = ''
     if prompt.startswith('/spex:init'):
-        aliases = {'-r': '--refresh', '-u': '--update'}
-        for part in prompt.split()[1:]:
-            flag = aliases.get(part, part)
-            if flag in ('--refresh', '--update'):
-                init_args = f' {flag}'
+        parts = prompt.split()
+        for part in parts[1:]:
+            if part in ('--refresh', '--update', '-r', '-u'):
+                init_args = f' {part}'
                 break
 
     # Build skill enforcement block only for skill-delegating commands

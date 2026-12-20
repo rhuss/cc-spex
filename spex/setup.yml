@@ -633,9 +633,9 @@ steps:
                     Bash Read Edit Write Skill 'Agent(*)' WebFetch WebSearch \
                     EnterPlanMode ExitPlanMode EnterWorktree ExitWorktree
                 else
-                  # The init rules match only the exact calls the spex context
-                  # hook emits (spex-init.sh, --refresh, --update), for
-                  # absolute POSIX paths (/...) and Windows drive C: paths
+                  # The init rules match the bare script and its long-form
+                  # refresh and update flags for absolute POSIX paths (/...)
+                  # and Windows drive C: paths
                   # (C:/...). Wildcards around the script name would also
                   # approve any command that merely contains it. There is no
                   # statusline rule: the status line runs as a statusLine

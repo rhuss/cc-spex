@@ -81,7 +81,7 @@ Run the block as one Bash call so `set -e` stops it before `persist` when a step
     'Bash(C:/*/spex-init.sh)' 'Bash(C:/*/spex-init.sh --refresh)' 'Bash(C:/*/spex-init.sh --update)'
   sh "<scripts>/spex-permissions.sh" migrate
   ```
-  The init rules match only the exact calls the context hook emits (no wildcard around the script name, so a command that merely contains `spex-init.sh` is not approved), for absolute POSIX paths and Windows drive C: paths. There is no statusline rule: the status line runs as a `statusLine` command, never through Bash.
+  The init rules match the bare script and its long-form refresh and update flags on absolute POSIX and Windows drive C: paths. Anchoring the script name keeps other commands that merely contain `spex-init.sh` from matching. The status line runs as a `statusLine` command, so it needs no Bash rule.
 - **YOLO**:
   ```bash
   sh "<scripts>/spex-permissions.sh" apply --default-mode bypassPermissions \
