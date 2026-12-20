@@ -36,6 +36,7 @@ test-workflow-setup:
 .PHONY: test-forge
 test-forge:
 	python3 tests/test_spex_forge.py
+	bash tests/test_spex_forge_watch.sh
 
 test-generated-trees:
 	@tests/test_generated_trees.sh

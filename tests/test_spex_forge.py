@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, call, patch
 
@@ -80,6 +81,62 @@ class ForgeTests(unittest.TestCase):
     def test_distinct_http_ports_do_not_match(self):
         forge, _ = checkout("http://localhost:3000/team/base.git", "http://localhost:4000/dev/fork.git", "gitea")
         self.assertEqual(forge.push_remote, "upstream")
+
+    def test_http_is_rejected_before_credentials_or_transport(self):
+        for provider in ("github", "gitlab", "gitea", "forgejo"):
+            with self.subTest(provider=provider):
+                forge, _ = checkout(
+                    "http://127.0.0.1:3000/team/base.git",
+                    "http://127.0.0.1:3000/dev/fork.git",
+                    provider,
+                )
+                forge.token = Mock()
+                with patch.object(spex_forge, "build_opener") as opener, \
+                     patch.object(spex_forge.subprocess, "run") as command:
+                    with self.assertRaisesRegex(spex_forge.ForgeError, "requires HTTPS"):
+                        forge.request("GET", "/reviews")
+                forge.token.assert_not_called()
+                opener.assert_not_called()
+                command.assert_not_called()
+
+    def test_publish_update_failure_is_fatal_and_skips_labels(self):
+        forge, _ = checkout("https://github.com/team/base.git", "https://github.com/dev/fork.git")
+        review_url = "https://github.com/team/base/pull/2"
+        forge.find = Mock(return_value={"number": 2, "html_url": review_url})
+        forge.request = Mock(side_effect=spex_forge.ForgeError("PATCH rejected"))
+        with tempfile.TemporaryDirectory() as temp:
+            body_file = Path(temp) / "body.md"
+            body_file.write_text("New body", encoding="utf-8")
+            with patch.object(spex_forge, "git", return_value="ok"), \
+                 patch.object(spex_forge, "Forge", return_value=forge), \
+                 patch.object(sys, "argv", ["spex-forge", "publish", "--base", "main",
+                                            "--title", "New title", "--body-file", str(body_file),
+                                            "--update", "--label", "review"]), \
+                 patch("sys.stdout") as stdout, patch("sys.stderr") as stderr:
+                self.assertEqual(spex_forge.main(), 1)
+        stdout.write.assert_not_called()
+        self.assertIn(f"Could not update {review_url}: PATCH rejected", stderr.write.call_args_list[0].args[0])
+        forge.request.assert_called_once_with("PATCH", "/repos/team/base/pulls/2", {
+            "title": "New title", "body": "New body",
+        })
+
+    def test_publish_label_timeout_keeps_created_review(self):
+        forge, _ = checkout("https://github.com/team/base.git", "https://github.com/dev/fork.git")
+        review_url = "https://github.com/team/base/pull/2"
+        forge.find = Mock(return_value=None)
+        forge.create = Mock(return_value={"number": 2, "html_url": review_url})
+        with tempfile.TemporaryDirectory() as temp:
+            body_file = Path(temp) / "body.md"
+            body_file.write_text("Review", encoding="utf-8")
+            args = SimpleNamespace(head=None, base="main", title="Review", body_file=body_file,
+                                   update=False, label=["review"], replace_label=())
+            with patch.object(spex_forge, "git", return_value="ok"), \
+                 patch.object(spex_forge.shutil, "which", return_value="gh"), \
+                 patch.object(spex_forge.subprocess, "run", side_effect=subprocess.TimeoutExpired("gh", 30)), \
+                 patch("sys.stderr") as stderr:
+                result = forge.publish(args)
+        self.assertEqual(result, {"action": "created", "provider": "github", "number": 2, "url": review_url})
+        self.assertIn("GitHub GET timed out", stderr.write.call_args_list[0].args[0])
 
     def test_plain_git_pushes_and_reports_master(self):
         with tempfile.TemporaryDirectory() as temp:

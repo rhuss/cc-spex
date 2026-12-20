@@ -81,7 +81,7 @@ Spex opens pull requests on GitHub, Gitea, and Forgejo, and merge requests on Gi
 | Gitea | Set `GITEA_TOKEN` to a token with repository and issue write access |
 | Forgejo | Set `FORGEJO_TOKEN` to a token with repository and issue write access |
 
-The forge helper uses Python 3. Git authenticates the branch push separately using your existing Git credentials. For a self-hosted instance, set the provider for the checkout, for example `git config --local spex.forge gitea`. If the Git remote URL differs from the web root, set `spex.forge-url` to the instance's HTTP(S) web root, including its subpath if applicable.
+The forge helper uses Python 3. Git authenticates branch pushes separately. Forge API authentication requires HTTPS. For a self-hosted instance, set the provider for the checkout, for example `git config --local spex.forge gitea`. If the Git remote URL differs from the web root, set `spex.forge-url` to the instance's HTTPS web root, including its subpath if applicable.
 
 For plain Git and unrecognized hosts, spex pushes the branch and gives manual review instructions. Submit watch mode and automatic CI and review triage are available for GitHub.
 

@@ -162,7 +162,12 @@ class Forge:
             return os.getenv("FORGEJO_TOKEN") or os.getenv("GITEA_TOKEN")
         return os.getenv("GITEA_TOKEN") or os.getenv("FORGEJO_TOKEN")
 
+    def require_https(self) -> None:
+        if urlsplit(self.root).scheme != "https":
+            raise ForgeError("Forge API authentication requires HTTPS. Set spex.forge-url to an HTTPS web root.")
+
     def request(self, method, path, payload=None):
+        self.require_https()
         data = json.dumps(payload) if payload is not None else None
         if self.provider == "github":
             if not shutil.which("gh"):
@@ -170,8 +175,11 @@ class Forge:
             cmd = ["gh", "api", "--hostname", urlsplit(self.root).hostname, "--method", method, path]
             if data is not None:
                 cmd += ["--input", "-"]
-            result = subprocess.run(cmd, input=data, capture_output=True, text=True,
-                                    encoding="utf-8", errors="replace", timeout=30)
+            try:
+                result = subprocess.run(cmd, input=data, capture_output=True, text=True,
+                                        encoding="utf-8", errors="replace", timeout=30)
+            except subprocess.TimeoutExpired:
+                raise ForgeError(f"GitHub {method} timed out") from None
             if result.returncode:
                 raise ForgeError(result.stderr.strip() or f"GitHub {method} failed")
             return json.loads(result.stdout) if result.stdout.strip() else None
@@ -196,6 +204,8 @@ class Forge:
             raise ForgeError(f"{self.provider} {method} {path.split('?')[0]} returned HTTP {error.code}") from None
         except URLError as error:
             raise ForgeError(f"{self.provider} connection failed: {error.reason}") from None
+        except TimeoutError:
+            raise ForgeError(f"{self.provider} {method} timed out") from None
         return json.loads(body) if body else None
 
     def pages(self, path, **query):
@@ -323,6 +333,8 @@ class Forge:
             raise ForgeError("Switch off the default branch before publishing")
         if self.provider != "none" and (not self.source_repo or self.source_root != self.root):
             raise ForgeError("The push and target remotes must be on the same forge for a PR")
+        if self.provider != "none":
+            self.require_https()
         body = Path(args.body_file).read_text(encoding="utf-8")
         ref = f"refs/heads/{branch}"
         git("push", "-u", "--", self.push_remote, f"{ref}:{ref}", required=True, timeout=None)
@@ -337,10 +349,13 @@ class Forge:
             pr = self.create(branch, base, args.title, body)
             action = "created"
         result = self.result(pr, action)
-        try:
-            if action == "existing" and args.update:
+        if action == "existing" and args.update:
+            try:
                 pr = self.update(pr, args.title, body)
-                result = self.result(pr, "updated")
+            except ForgeError as error:
+                raise ForgeError(f"Could not update {result['url']}: {error}") from error
+            result = self.result(pr, "updated")
+        try:
             self.update(pr, labels=args.label, replace=args.replace_label)
         except ForgeError as error:
             print(f"WARNING: {result['url']}: {error}", file=sys.stderr)

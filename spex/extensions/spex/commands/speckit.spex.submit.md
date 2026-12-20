@@ -260,6 +260,7 @@ fi
 PR_URL=$(jq -r '.url // empty' <<<"$PR_RESULT")
 ACTION_TAKEN=$(jq -r 'if .action == "manual" then "push" else "pr" end' <<<"$PR_RESULT")
 PR_NUMBER=$(jq -r '.number // empty' <<<"$PR_RESULT")
+PR_HEAD_BRANCH="$DETACH_PR_BRANCH"
 ```
 
 If the result has a URL, report it. If its action is `manual`, report the
@@ -276,6 +277,7 @@ git push -- "$REMOTE" "refs/heads/$CURRENT_BRANCH:refs/heads/$CURRENT_BRANCH" ||
 ACTION_TAKEN="pr"
 PR_NUMBER="$EXISTING_PR_NUMBER"
 PR_URL="$EXISTING_PR_URL"
+PR_HEAD_BRANCH="$CURRENT_BRANCH"
 ```
 
 Report:
@@ -341,6 +343,7 @@ fi
 PR_URL=$(jq -r '.url // empty' <<<"$PR_RESULT")
 ACTION_TAKEN=$(jq -r 'if .action == "manual" then "push" else "pr" end' <<<"$PR_RESULT")
 PR_NUMBER=$(jq -r '.number // empty' <<<"$PR_RESULT")
+PR_HEAD_BRANCH="$BRANCH"
 ```
 
 If the result has a URL, report it. If its action is `manual`, report the
@@ -421,7 +424,7 @@ Locate the state script and create the watch state:
 ```bash
 SHIP_STATE=".specify/extensions/spex/scripts/spex-ship-state.sh"
 
-# PR_NUMBER and PR_URL come from Option B1 (existing PR) or B2 (newly created PR)
+# Use the PR and source branch recorded during publication.
 "$SHIP_STATE" watch-start \
   --pr-number "$PR_NUMBER" \
   --pr-url "$PR_URL" \
@@ -429,7 +432,7 @@ SHIP_STATE=".specify/extensions/spex/scripts/spex-ship-state.sh"
   --interval "$WATCH_INTERVAL"
 ```
 
-Where `PR_NUMBER` is set during Option B1 (`EXISTING_PR_NUMBER`) or Option B2 (from the forge result), and `PR_URL` is the corresponding URL.
+Retain `REMOTE` from the forge context and `PR_HEAD_BRANCH` from the chosen PR action for every CI retry.
 
 ### Step 2: Initial CI Wait
 
@@ -602,17 +605,21 @@ When `CI_STATUS` is `"failing"`:
    - Get the failing run ID: `gh pr checks "$PR_NUMBER" --json name,state,detailsUrl --jq '.[] | select(.state == "FAILURE") | .detailsUrl' 2>/dev/null`
    - Extract the run ID from the URL and read the failure log: `gh run view <RUN_ID> --log-failed 2>/dev/null`
    - Scope the fix to files in the PR diff: `gh pr diff "$PR_NUMBER" --name-only 2>/dev/null`
+   - Switch to the PR's source branch before editing: `git switch -- "$PR_HEAD_BRANCH" || exit 1`
    - Attempt to fix the issue based on the failure log, restricted to the PR's changed files
    - If a fix is made, commit and push:
      ```bash
-     git add -u
+     if [ "$(git branch --show-current)" != "$PR_HEAD_BRANCH" ]; then
+       echo "ERROR: The current branch is not the PR source branch." >&2
+       exit 1
+     fi
+     git add -u || exit 1
      git commit -m "fix: address CI failure (watch mode attempt $((FIX_ATTEMPTS + 1)))
 
-     Assisted-By: 🤖 Claude Code"
-     REMOTE=$(git remote | grep -x upstream 2>/dev/null || echo origin)
-     git push "$REMOTE" "$(git branch --show-current)"
+     Assisted-By: 🤖 Claude Code" || exit 1
+     git push -- "$REMOTE" "refs/heads/$PR_HEAD_BRANCH:refs/heads/$PR_HEAD_BRANCH" || exit 1
+     "$SHIP_STATE" watch-update ci_fix_attempts "$((FIX_ATTEMPTS + 1))" || exit 1
      ```
-   - Update fix attempts: `"$SHIP_STATE" watch-update ci_fix_attempts "$((FIX_ATTEMPTS + 1))"`
    - Continue the loop (schedule next poll)
 
 #### (f) CI Pending
