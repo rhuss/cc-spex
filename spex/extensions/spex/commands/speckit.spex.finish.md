@@ -384,7 +384,7 @@ If `AUTONOMOUS_MODE` is true AND `IN_WORKTREE` is false: skip the prompt and go 
 **"Code is squashed and ready. How would you like to land it?"**
 
 1. **If `EXISTING_PR_NUMBER` is set:** **"Merge PR #${EXISTING_PR_NUMBER}"**: "Merge the pull request via gh"
-   **Otherwise:** **"Merge to default branch"**: "Fast-forward merge into the default branch, clean up branch and worktree"
+   **Otherwise:** **"Merge to default branch"**: "Merge into the default branch and clean up. Pause edits to the spec in both checkouts until cleanup finishes."
 2. **"Keep branch as-is"**: "Leave branch for manual handling later"
 
 ## Phase 5: Execute Action
@@ -468,7 +468,12 @@ Merged `<branch>` into `<default-branch>`. Feature branch deleted.
 When `EXISTING_PR_NUMBER` is set and the user selected "Merge PR #...":
 
 ```bash
-MERGE_OUTPUT=$(gh pr merge "$EXISTING_PR_NUMBER" --squash --delete-branch 2>&1)
+if [ "$IN_WORKTREE" = true ]; then
+  # Leave branch deletion to the confirmed worktree cleanup.
+  MERGE_OUTPUT=$(gh pr merge "$EXISTING_PR_NUMBER" --squash 2>&1)
+else
+  MERGE_OUTPUT=$(gh pr merge "$EXISTING_PR_NUMBER" --squash --delete-branch 2>&1)
+fi
 MERGE_EXIT=$?
 ```
 
@@ -512,7 +517,14 @@ else
 fi
 ```
 
-After a successful PR merge, use **Worktree cleanup after a merge** below if the feature has a worktree. Use Phase 2's `REPO_ROOT` as `WORKTREE_PATH`.
+After a successful PR merge, if the feature has a worktree, always prompt with `{harness:interactive-choice}` (single-select, header: "Worktree cleanup"):
+
+**"The PR is merged. Clean up the local worktree and branch?"**
+
+1. **"Clean up"**: "Preserve detached specs first. Pause edits to the spec in both checkouts until cleanup finishes."
+2. **"Keep worktree"**: "Leave the worktree, local branch, and state for later."
+
+Only on **Clean up**, set `PR_WORKTREE_CLEANUP_CONFIRMED=true` and use **Worktree cleanup after a merge** below. Use Phase 2's `REPO_ROOT` as `WORKTREE_PATH`. On **Keep worktree**, report its path and stop before Phase 6 and the completion hooks.
 
 ### Option C: Push Clean PR Branch
 
@@ -566,8 +578,39 @@ When ready to land:
 
 Use this block after Option A or B merges a feature that has a worktree. On failure, stop and report the path of the retained worktree. Leave the local branch and state in place if preservation fails, and skip Phase 6 and post-completion hooks. If the copy reports a spec changed in the main checkout, reconcile that file in both checkouts before retrying.
 
+To retry cleanup, use this block with the original worktree, feature directory, and merge action. For a PR merge, use the same PR number and ask for cleanup confirmation again. Pause edits to the spec in both checkouts until cleanup finishes. Finish rechecks the main checkout after staging the copy. The final installation still requires exclusive access to the spec directories.
+
 ```bash
 cd "$MAIN_WORKTREE" || exit 1
+
+if [ "${ACTION_TAKEN:-}" = pr-merge ] && [ "${PR_WORKTREE_CLEANUP_CONFIRMED:-}" != true ]; then
+  printf 'Worktree kept at %s. Confirm cleanup first.\n' "$WORKTREE_PATH" >&2
+  exit 1
+fi
+
+# A retry can find new commits on the branch that were never part of the merge.
+BRANCH_REF="refs/heads/$CURRENT_BRANCH"
+DEFAULT_REF="refs/heads/$DEFAULT_BRANCH"
+BRANCH_TIP=$(git rev-parse --verify "$BRANCH_REF") || exit 1
+if [ "$(git -C "$WORKTREE_PATH" symbolic-ref -q HEAD)" != "$BRANCH_REF" ]; then
+  printf 'ERROR: Worktree kept at %s. It no longer has %s checked out.\n' "$WORKTREE_PATH" "$CURRENT_BRANCH" >&2
+  exit 1
+fi
+if ! git merge-base --is-ancestor "$BRANCH_TIP" "$DEFAULT_REF"; then
+  # A squash merge proves inclusion only for the PR's merged head.
+  PR_HEAD=""
+  PR_MERGE_COMMIT=""
+  if [ "${ACTION_TAKEN:-}" = pr-merge ] && [ -n "${EXISTING_PR_NUMBER:-}" ]; then
+    MERGED_PR=$(gh pr view "$EXISTING_PR_NUMBER" --json state,headRefOid,mergeCommit \
+      --jq 'select(.state == "MERGED" and .mergeCommit.oid != null) | [.headRefOid, .mergeCommit.oid] | @tsv') || exit 1
+    read -r PR_HEAD PR_MERGE_COMMIT <<< "$MERGED_PR"
+  fi
+  if [ "$BRANCH_TIP" != "$PR_HEAD" ] || [ -z "$PR_MERGE_COMMIT" ] ||
+     ! git merge-base --is-ancestor "$PR_MERGE_COMMIT" "$DEFAULT_REF"; then
+    printf 'ERROR: Worktree kept at %s. The branch may contain unmerged commits.\n' "$WORKTREE_PATH" >&2
+    exit 1
+  fi
+fi
 
 # In detach mode the spec exists only on disk. Use Phase 0's resolved path
 # so a spec directory named differently from its branch is still preserved.
@@ -578,9 +621,18 @@ if ! sh "$PRESERVE" "$WORKTREE_PATH" "$MAIN_WORKTREE" "${FEATURE_DIR:-specs/$CUR
   exit 1
 fi
 
-rm -f "$WORKTREE_PATH/.specify/.spex-state"
+if [ "$(git -C "$WORKTREE_PATH" symbolic-ref -q HEAD)" != "$BRANCH_REF" ] ||
+   [ "$(git rev-parse --verify "$BRANCH_REF")" != "$BRANCH_TIP" ]; then
+  printf 'ERROR: Worktree kept at %s. Its branch changed during cleanup.\n' "$WORKTREE_PATH" >&2
+  exit 1
+fi
+rm -f "$WORKTREE_PATH/.specify/.spex-state" || exit 1
 git worktree remove "$WORKTREE_PATH" || exit 1
-git branch -d "$CURRENT_BRANCH" 2>&1 || git branch -D "$CURRENT_BRANCH" 2>&1
+# Delete only the exact tip checked above, even if another process advances it.
+if ! git update-ref --no-deref -d "$BRANCH_REF" "$BRANCH_TIP"; then
+  printf 'ERROR: Worktree removed, but local branch %s was kept.\n' "$CURRENT_BRANCH" >&2
+  exit 1
+fi
 # A retry may run after another session has started in the main checkout.
 # Only the state inside the removed worktree belongs to this cleanup.
 STATE_CLEANED=true

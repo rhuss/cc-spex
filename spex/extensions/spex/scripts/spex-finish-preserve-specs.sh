@@ -89,10 +89,15 @@ if [ -z "$PYTHON" ]; then
   echo 'preserve: Python is needed to check Finish retries.' >&2
   exit 1
 fi
-"$PYTHON" "$SCRIPT_DIR/spex-finish-retry.py" "$SRC" "$DEST" "$RETRY_JOURNAL" "$MAIN" || exit 1
+check_spec_copy() {
+  "$PYTHON" "$SCRIPT_DIR/spex-finish-retry.py" "$1" "$DEST" "$RETRY_JOURNAL" "$MAIN"
+}
+
+# Record the pre-copy state before staging and recheck against the staged bytes.
+check_spec_copy "$SRC" || exit 1
 
 . "$SCRIPT_DIR/spex-copy-tree.sh"
-if spex_copy_tree preserve "$SRC" "$DEST"; then
+if spex_copy_tree preserve "$SRC" "$DEST" check_spec_copy; then
   echo "PRESERVED $FEATURE_DIR"
   exit 0
 fi

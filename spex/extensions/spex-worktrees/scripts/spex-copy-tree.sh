@@ -34,7 +34,30 @@ spex_copy_tree() (
   mode=$1 src=$2 dst=$3
   mkdir -p -- "$dst" || return 1
 
-  case "$(uname -s)" in
+  platform=$(uname -s)
+  if [ "$mode" = preserve ]; then
+    # Finish checks the staged bytes against the journal once source reads are
+    # complete, before the first destination file can be replaced.
+    check_staged_copy=$4
+    staging_dir=$(mktemp -d -- "${dst%/*}/.spex-copy.XXXXXX") || return 1
+    trap 'rm -rf -- "$staging_dir"' EXIT
+    case "$platform" in
+      MINGW*|MSYS*) cp -a -- "$src/." "$staging_dir/tree" || return 1 ;;
+      *) rsync -a -- "$src/" "$staging_dir/tree/" || return 1 ;;
+    esac
+    "$check_staged_copy" "$staging_dir/tree" || return 1
+    case "$platform" in
+      MINGW*|MSYS*)
+        spex_install_staged_tree "$staging_dir/tree" "$dst" "$src" || return 1
+        chmod --reference="$src" -- "$dst" || return 1
+        touch --reference="$src" -- "$dst"
+        ;;
+      *) rsync -a --checksum -- "$staging_dir/tree/" "$dst/" ;;
+    esac
+    return $?
+  fi
+
+  case "$platform" in
     MINGW*|MSYS*)
       case "$mode" in
         specify)
@@ -42,7 +65,7 @@ spex_copy_tree() (
             --exclude='./.spex-state' --exclude='./.pr-triage-state.json' --exclude='./.*-state*'
           ;;
         claude) set -- --anchored --exclude='./worktrees' ;;
-        merge|preserve)
+        merge)
           # Read every source before touching existing files. Stage on the
           # destination filesystem so installing files uses rename.
           staging_dir=$(mktemp -d -- "$dst/.spex-copy.XXXXXX") || return 1
@@ -69,7 +92,6 @@ spex_copy_tree() (
             --exclude='/.pr-triage-state.json' --exclude='/.*-state*'
           ;;
         claude) set -- --exclude='/worktrees/' ;;
-        preserve) set -- --checksum ;;
         merge) set -- ;;
         *) return 2 ;;
       esac

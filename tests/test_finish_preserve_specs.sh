@@ -100,7 +100,7 @@ assert_eq "failed copy exits 1" "1" "$EXIT"
 assert_contains "the source copy failed" "simulated source read error" "$OUT"
 assert_eq "existing spec content survives" "old spec" "$(cat "$MAIN/specs/foo/spec.md")"
 assert_eq "source is retained" "new spec" "$(cat "$WT/specs/foo/spec.md")"
-assert_eq "partial staging is removed" "" "$(find "$MAIN/specs/foo" -name '.spex-copy.*' -print)"
+assert_eq "partial staging is removed" "" "$(find "$MAIN/specs" -name '.spex-copy.*' -print)"
 cleanup
 
 echo "=== Test: spec copy replaces a destination symlink and keeps its target ==="
@@ -143,6 +143,39 @@ echo "x" > "$WT/specs/foo/spec.md"
 OUT=$(DETACH_RC=1 "$PRESERVE" "$WT" "$MAIN" specs/foo)
 assert_contains "prints PRESERVE_SKIPPED detach-off" "PRESERVE_SKIPPED reason=detach-off" "$OUT"
 assert_eq "nothing copied" "no" "$([ -e "$MAIN/specs/foo" ] && echo yes || echo no)"
+cleanup
+
+echo "=== Test: a retry detects a main edit made while staging ==="
+setup
+mkdir -p "$WT/specs/foo" "$MAIN/specs/foo/spec.md" "$TEST_ROOT/edit-during-copy"
+echo "worktree plan" > "$WT/specs/foo/plan.md"
+echo "worktree spec" > "$WT/specs/foo/spec.md"
+echo "original plan" > "$MAIN/specs/foo/plan.md"
+echo blocker > "$MAIN/specs/foo/spec.md/blocker"
+EXIT=0
+OUT=$(DETACH_RC=0 "$PRESERVE" "$WT" "$MAIN" specs/foo 2>&1) || EXIT=$?
+assert_eq "first attempt fails and records a baseline" "1" "$EXIT"
+rm "$MAIN/specs/foo/spec.md/blocker"
+rmdir "$MAIN/specs/foo/spec.md"
+# Either native copier can take time to read the source. Inject an editor save
+# at that point, while still running the real copy command.
+case "$(uname -s)" in
+  MINGW*|MSYS*) copy_tool=cp ;;
+  *) copy_tool=rsync ;;
+esac
+cat > "$TEST_ROOT/edit-during-copy/$copy_tool" <<'EOF'
+#!/bin/sh
+printf '%s\n' 'newer edit during staging' > "$EDITED_PLAN"
+exec "$REAL_COPY_TOOL" "$@"
+EOF
+chmod +x "$TEST_ROOT/edit-during-copy/$copy_tool"
+EXIT=0
+OUT=$(REAL_COPY_TOOL=$(command -v "$copy_tool") EDITED_PLAN="$MAIN/specs/foo/plan.md" \
+  PATH="$TEST_ROOT/edit-during-copy:$PATH" DETACH_RC=0 "$PRESERVE" "$WT" "$MAIN" specs/foo 2>&1) || EXIT=$?
+assert_eq "retry rejects a main edit made after the first check" "1" "$EXIT"
+assert_contains "retry identifies the late edit" "plan.md changed in the main checkout" "$OUT"
+assert_eq "the late edit survives" "newer edit during staging" "$(cat "$MAIN/specs/foo/plan.md")"
+assert_eq "the worktree spec survives" "worktree spec" "$(cat "$WT/specs/foo/spec.md")"
 cleanup
 
 # ─── Test: missing feature dir skips ───
@@ -219,7 +252,8 @@ HOOKS
 
 run_finish_cleanup() {
   DETACH_RC=0 MAIN_WORKTREE="$MAIN" WORKTREE_PATH="$WT" \
-    CURRENT_BRANCH=feature FEATURE_DIR=specs/custom SHIP_STATE_FILE="$MAIN/.specify/.spex-state" \
+    CURRENT_BRANCH=feature DEFAULT_BRANCH=main FEATURE_DIR=specs/custom \
+    SHIP_STATE_FILE="$MAIN/.specify/.spex-state" \
     bash "$TEST_ROOT/finish.sh"
 }
 
@@ -263,6 +297,19 @@ assert_eq "retry keeps both versions for reconciliation" "yes" "$([ -d "$WT" ] &
 assert_eq "no further specs copied before reconciliation" "no" "$([ -e "$MAIN/specs/custom/spec.md" ] && echo yes || echo no)"
 
 cp "$main_plan" "$WT/specs/custom/plan.md"
+echo "commit made after the merge" > "$WT/late.txt"
+git -C "$WT" add late.txt
+git -C "$WT" -c user.name=Test -c user.email=test@example.com -c commit.gpgsign=false commit -qm late
+late_tip=$(git -C "$WT" rev-parse HEAD)
+EXIT=0
+OUT=$(run_finish_cleanup 2>&1) || EXIT=$?
+assert_eq "cleanup refuses to remove a worktree with unmerged commits" "1" "$EXIT"
+assert_contains "cleanup reports the unmerged tip" "unmerged commits" "$OUT"
+assert_eq "the unmerged tip remains on the local branch" "$late_tip" "$(git -C "$MAIN" rev-parse -q --verify refs/heads/feature || true)"
+assert_eq "worktree still contains the new commit" "yes" "$([ -f "$WT/late.txt" ] && echo yes || echo no)"
+
+# The same retained worktree can be cleaned up once the new commit is merged.
+git -C "$MAIN" merge --ff-only -q "$late_tip"
 EXIT=0
 OUT=$(run_finish_cleanup 2>&1) || EXIT=$?
 assert_eq "finish succeeds after reconciliation" "0" "$EXIT"
@@ -271,6 +318,45 @@ assert_eq "reconciled plan remains in main" "new main plan" "$(cat "$MAIN/specs/
 assert_eq "worktree removed" "no" "$([ -e "$WT" ] && echo yes || echo no)"
 assert_eq "new main state survived the retry and hooks" "$successor_state" "$(cat "$MAIN/.specify/.spex-state")"
 assert_contains "unrelated hook still runs" "unrelated hook ran" "$OUT"
+
+echo "=== Test: a squash-merged PR needs confirmation and proof of its branch tip ==="
+WT="$TEST_ROOT/pr-worktree"
+git -C "$MAIN" worktree add -q -b feature "$WT"
+echo "reviewed PR change" > "$WT/pr.txt"
+git -C "$WT" add pr.txt
+git -C "$WT" -c user.name=Test -c user.email=test@example.com -c commit.gpgsign=false commit -qm feature
+pr_head=$(git -C "$WT" rev-parse HEAD)
+git -C "$MAIN" merge --squash -q feature
+git -C "$MAIN" -c user.name=Test -c user.email=test@example.com -c commit.gpgsign=false commit -qm squash
+merge_commit=$(git -C "$MAIN" rev-parse HEAD)
+
+# Stand in for GitHub's merged-PR response. Git ancestry and cleanup are real.
+mkdir "$TEST_ROOT/forge"
+cat > "$TEST_ROOT/forge/gh" <<'EOF'
+#!/bin/sh
+[ "$1 $2 $3" = 'pr view 42' ] || exit 2
+printf '%s\t%s\n' "$TEST_PR_HEAD" "$TEST_MERGE_COMMIT"
+EOF
+chmod +x "$TEST_ROOT/forge/gh"
+run_pr_cleanup() {
+  PATH="$TEST_ROOT/forge:$PATH" ACTION_TAKEN=pr-merge EXISTING_PR_NUMBER=42 \
+    PR_WORKTREE_CLEANUP_CONFIRMED="$1" TEST_PR_HEAD="$2" TEST_MERGE_COMMIT="$merge_commit" \
+    run_finish_cleanup
+}
+
+EXIT=0
+OUT=$(run_pr_cleanup false "$pr_head" 2>&1) || EXIT=$?
+assert_eq "the PR merge alone cannot start local cleanup" "1" "$EXIT"
+assert_contains "cleanup requires confirmation" "Confirm cleanup first" "$OUT"
+EXIT=0
+OUT=$(run_pr_cleanup true "$merge_commit" 2>&1) || EXIT=$?
+assert_eq "confirmed cleanup refuses a tip that differs from the merged PR head" "1" "$EXIT"
+assert_eq "unproven branch tip retained" "$pr_head" "$(git -C "$WT" rev-parse HEAD)"
+EXIT=0
+OUT=$(run_pr_cleanup true "$pr_head" 2>&1) || EXIT=$?
+assert_eq "confirmed cleanup accepts a proven squash merge" "0" "$EXIT"
+assert_eq "proven squash worktree removed" "no" "$([ -e "$WT" ] && echo yes || echo no)"
+assert_eq "proven squash branch removed" "no" "$(git -C "$MAIN" show-ref --verify --quiet refs/heads/feature && echo yes || echo no)"
 cleanup
 
 # ─── Summary ───
