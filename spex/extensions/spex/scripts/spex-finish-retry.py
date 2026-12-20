@@ -110,6 +110,20 @@ def index_spellings(entries: dict) -> dict:
     return spellings
 
 
+def validate_destination(destination: Path, main: Path) -> None:
+    """Keep the snapshot and copier inside the same main-checkout directory."""
+    relative_path = Path(os.path.abspath(destination)).relative_to(os.path.abspath(main))
+    if not relative_path.parts:
+        raise ValueError("spec destination must be a subdirectory of the main checkout")
+
+    # Check each component so the copier cannot follow a link the snapshot skipped.
+    directory = main.resolve()
+    for part in relative_path.parts:
+        directory = directory / part
+        if directory.is_symlink() or directory.resolve() != directory:
+            raise ValueError(f"spec destination is reached through a symlink or junction: {directory}")
+
+
 def start_or_check_retry(source: Path, destination: Path, journal: Path) -> bool:
     """Allow copies over the original destination or already copied bytes."""
     current = snapshot_tree(destination)
@@ -145,9 +159,10 @@ def start_or_check_retry(source: Path, destination: Path, journal: Path) -> bool
 
 if __name__ == "__main__":
     try:
-        source, destination, journal = sys.argv[1:]
-        allowed = start_or_check_retry(Path(source), Path(destination), Path(journal))
-    except (OSError, ValueError, KeyError) as error:
+        source, destination, journal, main = map(Path, sys.argv[1:])
+        validate_destination(destination, main)
+        allowed = start_or_check_retry(source, destination, journal)
+    except (OSError, ValueError, KeyError, RuntimeError) as error:
         print(f"preserve: could not verify the retry: {error}", file=sys.stderr)
         allowed = False
     sys.exit(0 if allowed else 1)

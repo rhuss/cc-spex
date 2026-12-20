@@ -20,37 +20,63 @@ if [ -z "$WORKTREE" ] || [ -z "$MAIN" ] || [ -z "$FEATURE_DIR" ]; then
 fi
 
 DETACH="$WORKTREE/.specify/extensions/spex-detach/scripts/spex-detach.sh"
+SRC="$WORKTREE/$FEATURE_DIR"
+DEST="$MAIN/$FEATURE_DIR"
+SCRIPT_DIR=$(dirname "$0")
+
+# A pending handoff lives with the worktree until Git removes it.
+if RECORD_DIR=$(git -C "$WORKTREE" rev-parse --absolute-git-dir 2>/dev/null); then
+  RECORD_PREFIX="spex-finish"
+else
+  RECORD_DIR="$WORKTREE/.specify"
+  RECORD_PREFIX=".spex-finish"
+fi
+PENDING="$RECORD_DIR/$RECORD_PREFIX-pending"
+RETRY_JOURNAL="$RECORD_DIR/$RECORD_PREFIX-retry.json"
+
+mark_pending() {
+  if [ -e "$PENDING" ] || [ -e "$RETRY_JOURNAL" ]; then
+    return 0
+  fi
+  mkdir -p "$RECORD_DIR" && printf '%s\n' "$FEATURE_DIR" > "$PENDING"
+}
+
+if [ -f "$PENDING" ] && [ "$(cat "$PENDING")" != "$FEATURE_DIR" ]; then
+  echo 'preserve: Finish already has a pending handoff for a different spec directory.' >&2
+  exit 1
+fi
+
 enabled=false
 if [ -f "$DETACH" ]; then
   if detail=$( (cd "$WORKTREE" && sh "$DETACH" is-enabled) 2>&1 ); then
     enabled=true
   elif [ "$?" -ne 1 ] || [ -n "$detail" ]; then
+    mark_pending || exit 1
     printf 'preserve: could not determine whether detach is enabled in %s\n%s\n' "$WORKTREE" "$detail" >&2
     exit 1
   fi
 fi
 
 if [ "$enabled" != true ]; then
+  if [ -e "$PENDING" ] || [ -e "$RETRY_JOURNAL" ]; then
+    echo 'preserve: spec handoff is pending. Restore detach mode before retrying.' >&2
+    exit 1
+  fi
   echo "PRESERVE_SKIPPED reason=detach-off"
   exit 0
 fi
 
-SRC="$WORKTREE/$FEATURE_DIR"
 if [ ! -d "$SRC" ]; then
+  if [ -e "$PENDING" ] || [ -e "$RETRY_JOURNAL" ]; then
+    echo 'preserve: spec handoff is pending, but the source directory is missing.' >&2
+    exit 1
+  fi
   echo "PRESERVE_SKIPPED reason=no-spec-dir"
   exit 0
 fi
 
-DEST="$MAIN/$FEATURE_DIR"
-SCRIPT_DIR=$(dirname "$0")
-
-# Keep the first destination snapshot with the worktree until Git removes it.
-if GIT_DIR_PATH=$(git -C "$WORKTREE" rev-parse --absolute-git-dir 2>/dev/null); then
-  RETRY_JOURNAL="$GIT_DIR_PATH/spex-finish-retry.json"
-else
-  mkdir -p "$WORKTREE/.specify" || exit 1
-  RETRY_JOURNAL="$WORKTREE/.specify/.spex-finish-retry.json"
-fi
+# Record the handoff before validating the destination or writing the journal.
+mark_pending || exit 1
 
 PYTHON=""
 for command in py python3 python; do
@@ -63,7 +89,7 @@ if [ -z "$PYTHON" ]; then
   echo 'preserve: Python is needed to check Finish retries.' >&2
   exit 1
 fi
-"$PYTHON" "$SCRIPT_DIR/spex-finish-retry.py" "$SRC" "$DEST" "$RETRY_JOURNAL" || exit 1
+"$PYTHON" "$SCRIPT_DIR/spex-finish-retry.py" "$SRC" "$DEST" "$RETRY_JOURNAL" "$MAIN" || exit 1
 
 . "$SCRIPT_DIR/spex-copy-tree.sh"
 if spex_copy_tree preserve "$SRC" "$DEST"; then

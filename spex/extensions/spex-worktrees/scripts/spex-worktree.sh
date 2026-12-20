@@ -45,6 +45,7 @@ Usage:
   spex-worktree.sh prepare --short-name <name> [--description <text>] [--branch <exact-name>]
   spex-worktree.sh finalize
   spex-worktree.sh adopt
+  spex-worktree.sh check-removal <worktree-path>
 EOF
 }
 
@@ -1150,10 +1151,21 @@ cmd_adopt() {
   adopt_impl "WORKTREE_CREATED"
 }
 
+cmd_check_removal() {
+  [ "$#" -eq 1 ] || { usage; exit 2; }
+  local worktree_path="$1" git_dir
+  git_dir=$(git -C "$worktree_path" rev-parse --absolute-git-dir 2>/dev/null) ||
+    die "cannot verify pending spec preservation for $worktree_path"
+  # The journal also protects worktrees retained by older versions of Finish.
+  if [ -e "$git_dir/spex-finish-pending" ] || [ -e "$git_dir/spex-finish-retry.json" ]; then
+    die "spec preservation is pending for $worktree_path. Finish the handoff before removing this worktree."
+  fi
+}
+
 main() {
   local sub="${1:-}"
   case "$sub" in
-    prepare|finalize|adopt) ;;
+    prepare|finalize|adopt|check-removal) ;;
     -h|--help) usage; exit 0 ;;
     *) usage; exit 2 ;;
   esac
@@ -1163,6 +1175,7 @@ main() {
     prepare) cmd_prepare "$@" ;;
     finalize) cmd_finalize "$@" ;;
     adopt) cmd_adopt "$@" ;;
+    check-removal) cmd_check_removal "$@" ;;
   esac
 }
 

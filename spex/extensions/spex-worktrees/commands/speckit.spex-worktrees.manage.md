@@ -370,6 +370,7 @@ If "Abort": stop. The cwd is already at the main worktree, so the user can navig
 ### Step 7: Remove Worktree and Branch
 
 ```bash
+"$WORKTREE_SCRIPT" check-removal "$WORKTREE_PATH" || exit 1
 # Remove worktree (cwd is already at main worktree from Step 5)
 git worktree remove "$WORKTREE_PATH" 2>&1
 
@@ -432,7 +433,7 @@ For each worktree with a feature branch, check if its branch appears in the merg
 
 ### Step 3: Handle Merged Worktrees
 
-For each merged worktree, present it to the user and ask for confirmation:
+Before offering removal, run `"$WORKTREE_SCRIPT" check-removal "$WORKTREE_PATH"` for each merged worktree. If it fails, report its message and skip that worktree. For the remaining worktrees, ask for confirmation:
 
 ```
 Worktree cc-spex@004-user-auth (branch 004-user-auth) is merged into main.
@@ -446,9 +447,10 @@ If the user confirms, first switch to the main repo root (to avoid cwd pointing 
 # If cwd is inside the worktree being removed, all subsequent commands will
 # fail with "Path does not exist" because the Bash tool persists cwd.
 MAIN_WORKTREE=$(git worktree list --porcelain | head -1 | sed 's/^worktree //')
-cd "$MAIN_WORKTREE"
-git worktree remove <path>
-git branch -d <branch-name>
+"$WORKTREE_SCRIPT" check-removal "$WORKTREE_PATH" || exit 1
+cd "$MAIN_WORKTREE" || exit 1
+git worktree remove "$WORKTREE_PATH" || exit 1
+git branch -d "$BRANCH_NAME"
 ```
 
 ### Step 4: Handle Unmerged Worktrees
@@ -460,7 +462,7 @@ Worktree cc-spex@007-worktrees-trait (branch 007-worktrees-trait) has NOT been m
 Skipping. Use --force to remove unmerged worktrees (data may be lost).
 ```
 
-Only remove unmerged worktrees if the user explicitly confirms after seeing the warning.
+Before offering or removing an unmerged worktree, run the same `check-removal` guard. Only remove eligible worktrees if the user explicitly confirms after seeing the warning.
 
 ### Step 5: Handle Pending Worktrees
 

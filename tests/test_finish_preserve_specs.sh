@@ -4,6 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 PRESERVE="$REPO_ROOT/spex/scripts/spex-finish-preserve-specs.sh"
+WORKTREE_SCRIPT="$REPO_ROOT/spex/extensions/spex-worktrees/scripts/spex-worktree.sh"
 
 PASS=0
 FAIL=0
@@ -117,7 +118,24 @@ else
 fi
 cleanup
 
-# ─── Test: detach disabled skips ───
+echo "=== Test: a symlinked destination cannot redirect spec preservation ==="
+setup
+mkdir -p "$WT/specs/foo" "$MAIN/specs" "$TEST_ROOT/other-specs"
+echo "worktree version" > "$WT/specs/foo/spec.md"
+echo "outside version" > "$TEST_ROOT/other-specs/spec.md"
+if ln -s "$TEST_ROOT/other-specs" "$MAIN/specs/foo" 2>/dev/null && [ -L "$MAIN/specs/foo" ]; then
+  EXIT=0
+  OUT=$(DETACH_RC=0 "$PRESERVE" "$WT" "$MAIN" specs/foo 2>&1) || EXIT=$?
+  assert_eq "symlinked destination exits 1" "1" "$EXIT"
+  assert_contains "destination link is reported" "symlink or junction" "$OUT"
+  assert_eq "outside spec is unchanged" "outside version" "$(cat "$TEST_ROOT/other-specs/spec.md")"
+  assert_eq "worktree spec is unchanged" "worktree version" "$(cat "$WT/specs/foo/spec.md")"
+  assert_eq "handoff stays pending without a journal" "specs/foo" "$(cat "$WT/.specify/.spex-finish-pending")"
+else
+  echo "  SKIP: directory symlinks are unavailable"
+fi
+cleanup
+
 echo "=== Test: detach disabled ==="
 setup
 mkdir -p "$WT/specs/foo"
@@ -206,6 +224,10 @@ run_finish_cleanup() {
 }
 
 EXIT=0
+(cd "$MAIN" && bash "$WORKTREE_SCRIPT" check-removal "$WT") || EXIT=$?
+assert_eq "ordinary merged worktree is eligible for cleanup" "0" "$EXIT"
+
+EXIT=0
 OUT=$(run_finish_cleanup 2>&1) || EXIT=$?
 assert_eq "finish stops on copy failure" "1" "$EXIT"
 assert_contains "finish reports the retained worktree" "Worktree kept at $WT" "$OUT"
@@ -213,6 +235,17 @@ assert_eq "uncopied spec remains" "uncommitted spec" "$(cat "$WT/specs/custom/sp
 assert_eq "worktree state remains" "worktree-state" "$(cat "$WT/.specify/.spex-state")"
 assert_eq "main state remains" "main-state" "$(cat "$MAIN/.specify/.spex-state")"
 assert_eq "local feature branch remains" "yes" "$(git -C "$MAIN" show-ref --verify --quiet refs/heads/feature && echo yes || echo no)"
+EXIT=0
+OUT=$(cd "$MAIN" && bash "$WORKTREE_SCRIPT" check-removal "$WT" 2>&1) || EXIT=$?
+assert_eq "cleanup must keep the merged worktree after a copy failure" "1" "$EXIT"
+assert_contains "cleanup reports the pending handoff" "spec preservation is pending" "$OUT"
+
+worktree_git_dir=$(git -C "$WT" rev-parse --absolute-git-dir)
+test -f "$worktree_git_dir/spex-finish-pending"
+rm "$worktree_git_dir/spex-finish-pending"
+EXIT=0
+OUT=$(cd "$MAIN" && bash "$WORKTREE_SCRIPT" check-removal "$WT" 2>&1) || EXIT=$?
+assert_eq "older journal without a marker also prevents cleanup" "1" "$EXIT"
 
 rmdir_blocker="$MAIN/specs/custom/spec.md"
 rm "$rmdir_blocker/blocker"
