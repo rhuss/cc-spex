@@ -162,7 +162,15 @@ WT="$TEST_ROOT/attached"
 mkdir -p "$WT/specs/custom" "$MAIN/specs/custom/spec.md" "$MAIN/.specify/extensions"
 echo "uncommitted spec" > "$WT/specs/custom/spec.md"
 echo "worktree plan" > "$WT/specs/custom/plan.md"
-echo "original plan" > "$MAIN/specs/custom/plan.md"
+main_plan="$MAIN/specs/custom/Plan.md"
+echo "original plan" > "$main_plan"
+if [ -f "$MAIN/specs/custom/plan.md" ]; then
+  echo "  TEST: the destination resolves Plan.md and plan.md as one file"
+else
+  # Keep exercising the ordinary overlapping edit on case-sensitive systems.
+  mv "$main_plan" "$MAIN/specs/custom/plan.md"
+  main_plan="$MAIN/specs/custom/plan.md"
+fi
 echo "blocks replacing the directory" > "$MAIN/specs/custom/spec.md/blocker"
 echo worktree-state > "$WT/.specify/.spex-state"
 echo main-state > "$MAIN/.specify/.spex-state"
@@ -211,21 +219,22 @@ rm "$rmdir_blocker/blocker"
 rmdir "$MAIN/specs/custom/spec.md"
 successor_state='{"mode":"ship","stage":"implement","status":"running"}'
 printf '%s\n' "$successor_state" > "$MAIN/.specify/.spex-state"
-echo "new main plan" > "$MAIN/specs/custom/plan.md"
+echo "new main plan" > "$main_plan"
 EXIT=0
 OUT=$(run_finish_cleanup 2>&1) || EXIT=$?
 assert_eq "finish stops on a newer overlapping edit" "1" "$EXIT"
 assert_contains "conflict names the changed spec" "plan.md changed in the main checkout" "$OUT"
-assert_eq "newer main edit survives" "new main plan" "$(cat "$MAIN/specs/custom/plan.md")"
+assert_eq "newer main edit survives" "new main plan" "$(cat "$main_plan")"
 assert_eq "worktree version survives" "worktree plan" "$(cat "$WT/specs/custom/plan.md")"
 assert_eq "retry keeps both versions for reconciliation" "yes" "$([ -d "$WT" ] && echo yes || echo no)"
 assert_eq "no further specs copied before reconciliation" "no" "$([ -e "$MAIN/specs/custom/spec.md" ] && echo yes || echo no)"
 
-cp "$MAIN/specs/custom/plan.md" "$WT/specs/custom/plan.md"
+cp "$main_plan" "$WT/specs/custom/plan.md"
 EXIT=0
 OUT=$(run_finish_cleanup 2>&1) || EXIT=$?
 assert_eq "finish succeeds after reconciliation" "0" "$EXIT"
 assert_eq "spec preserved before removal" "uncommitted spec" "$(cat "$MAIN/specs/custom/spec.md")"
+assert_eq "reconciled plan remains in main" "new main plan" "$(cat "$MAIN/specs/custom/plan.md")"
 assert_eq "worktree removed" "no" "$([ -e "$WT" ] && echo yes || echo no)"
 assert_eq "new main state survived the retry and hooks" "$successor_state" "$(cat "$MAIN/.specify/.spex-state")"
 assert_contains "unrelated hook still runs" "unrelated hook ran" "$OUT"
