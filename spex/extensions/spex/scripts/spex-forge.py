@@ -51,15 +51,29 @@ def git(*args, required=False, timeout=15):
     return result.stdout.strip()
 
 
-def repo_url(remote_url, web_root=""):
-    """Return a credential-free web root and unescaped repository path."""
+def parse_git_url(remote_url):
+    """Parse Git's URL and SSH shorthand forms, leaving plain paths alone."""
     if "://" not in remote_url:
         ssh = re.fullmatch(r"(?:[^@/:]+@)?(\[[^\]]+\]|[^@/:]+):([^/].*)", remote_url)
         if not ssh or re.match(r"^[A-Za-z]:[\\/]", remote_url):
-            return "", ""
+            return None
         remote_url = f"ssh://{ssh[1]}/{ssh[2]}"
     parsed = urlsplit(remote_url)
     if parsed.scheme not in ("http", "https", "ssh", "git") or not parsed.hostname:
+        return None
+    return parsed
+
+
+def endpoint(url) -> tuple:
+    """Identify the Git transport independently of the forge's web URL."""
+    default_ports = {"http": 80, "https": 443, "ssh": 22, "git": 9418}
+    return url.scheme, url.hostname, url.port or default_ports[url.scheme]
+
+
+def repo_url(remote_url, web_root=""):
+    """Return a credential-free web root and unescaped repository path."""
+    parsed = parse_git_url(remote_url)
+    if parsed is None:
         return "", ""
     path = unquote(parsed.path.strip("/"))
     if path.endswith(".git"):
@@ -74,6 +88,8 @@ def repo_url(remote_url, web_root=""):
         prefix = unquote(urlsplit(web_root).path.strip("/"))
         if prefix and path.startswith(prefix + "/"):
             path = path[len(prefix) + 1:]
+        elif prefix and parsed.scheme in ("http", "https"):
+            return "", ""
         root = web_root
     if len(path.split("/")) < 2 or any(part in ("", ".", "..") for part in path.split("/")):
         return "", ""
@@ -86,6 +102,7 @@ class Forge:
         preferred = next((name for name in ("upstream", "origin") if name in remotes), None)
         self.remote = remote or preferred or (remotes[0] if len(remotes) == 1 else "")
         remote_url = git("remote", "get-url", "--", self.remote)
+        self.target_git_url = parse_git_url(remote_url)
         configured = git("config", "--local", "--get", "spex.forge").lower()
         web_root = git("config", "--local", "--get", "spex.forge-url").rstrip("/")
         if web_root:
@@ -95,6 +112,8 @@ class Forge:
             ):
                 raise ForgeError("spex.forge-url must be an HTTP(S) web root without credentials")
         self.root, self.repo = repo_url(remote_url, web_root)
+        if web_root and self.target_git_url and not self.repo:
+            raise ForgeError("The target Git URL does not match the repository or instance path in spex.forge-url")
         hostname = urlsplit(self.root).hostname or ""
         self.provider = configured or PUBLIC_FORGES.get(hostname, "none")
         if self.provider not in ("github", "gitlab", "gitea", "forgejo", "none"):
@@ -117,16 +136,20 @@ class Forge:
         self._project_ids = {}
 
     def source_location(self, remote_url):
-        root, repo = repo_url(remote_url)
-        if not self.root or urlsplit(root).hostname != urlsplit(self.root).hostname:
-            return root, repo
-        target = urlsplit(self.root)
-        source = urlsplit(root)
-        if remote_url.startswith(("http://", "https://")) and source.netloc != target.netloc:
-            return root, repo
-        if not urlsplit(self.root).path.strip("/"):
-            return self.root, repo
-        return repo_url(remote_url, self.root)
+        source = parse_git_url(remote_url)
+        if not source or not self.root:
+            return "", ""
+        web = urlsplit(self.root)
+        # The configured web root can use a different hostname from Git.
+        if self.target_git_url and endpoint(source) == endpoint(self.target_git_url):
+            return repo_url(remote_url, self.root)
+        if source.scheme in ("http", "https") and endpoint(source) == endpoint(web):
+            return repo_url(remote_url, self.root)
+        # A forge may advertise its HTTPS and standard SSH URL interchangeably.
+        if (source.scheme == "ssh" and source.hostname == web.hostname
+                and source.port in (None, 22) and self.target_git_url.scheme in ("http", "https")):
+            return repo_url(remote_url, self.root)
+        return "", ""
 
     def default_branch(self):
         if not self.remote:
@@ -135,9 +158,19 @@ class Forge:
         for line in head.splitlines():
             if line.startswith("ref: refs/heads/") and line.endswith("\tHEAD"):
                 return line[len("ref: refs/heads/"):-len("\tHEAD")]
-        prefix = f"refs/remotes/{self.remote}/"
-        cached = git("symbolic-ref", "--quiet", prefix + "HEAD")
-        return cached[len(prefix):] if cached.startswith(prefix) else ""
+        return ""
+
+    def fetch_base(self, branch: str) -> str:
+        """Fetch the exact target branch and pin the comparison to its commit."""
+        if not self.remote or not branch:
+            raise ForgeError("Specify a review target and base branch before comparing changes")
+        source_ref = f"refs/heads/{branch}"
+        tracking_ref = f"refs/remotes/{self.remote}/{branch}"
+        git("check-ref-format", source_ref, required=True)
+        git("check-ref-format", tracking_ref, required=True)
+        git("fetch", "--no-tags", "--no-write-fetch-head", "--", self.remote,
+            f"+{source_ref}:{tracking_ref}", required=True, timeout=None)
+        return git("rev-parse", "--verify", f"{tracking_ref}^{{commit}}", required=True)
 
     def context(self):
         return {
@@ -216,7 +249,7 @@ class Forge:
             params = urlencode({**query, limit_name: size, "page": page})
             rows = self.request("GET", f"{path}?{params}")
             yield from rows
-            if len(rows) < size:
+            if not rows:
                 return
             page += 1
 
@@ -368,6 +401,8 @@ def main():
     parser.add_argument("--push-remote", help="source branch remote")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("context")
+    base_ref = commands.add_parser("base-ref")
+    base_ref.add_argument("--base", required=True)
     link = commands.add_parser("link")
     link.add_argument("--head")
     link.add_argument("path")
@@ -384,7 +419,7 @@ def main():
     publish.add_argument("--update", action="store_true")
     edit = commands.add_parser("edit")
     edit.add_argument("--number", type=int, required=True)
-    edit.add_argument("--title", required=True)
+    edit.add_argument("--title")
     edit.add_argument("--label", action="append", default=[])
     edit.add_argument("--replace-label", nargs=2)
     args = parser.parse_args()
@@ -393,6 +428,9 @@ def main():
         forge = Forge(args.remote, args.push_remote)
         if args.command == "context":
             result = forge.context()
+        elif args.command == "base-ref":
+            print(forge.fetch_base(args.base))
+            return 0
         elif args.command == "link":
             print(forge.link(args.head or forge.branch, args.path))
             return 0
@@ -400,6 +438,8 @@ def main():
             pr = forge.find(args.head or forge.branch, args.base)
             result = forge.result(pr, "existing") if pr else {}
         elif args.command == "edit":
+            if args.title is None and not args.label and not args.replace_label:
+                raise ForgeError("Supply a title or labels to edit a review request")
             if forge.provider == "none":
                 raise ForgeError("Edit review requests manually for this remote")
             pr = forge.request("GET", f"{forge.pulls_path}/{args.number}")

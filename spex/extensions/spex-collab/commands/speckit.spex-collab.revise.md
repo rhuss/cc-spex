@@ -308,7 +308,12 @@ COMMENT
 After reporting, check if implementation files already exist on the branch:
 
 ```bash
-IMPL_FILES=$(git diff --name-only "refs/remotes/$TARGET_REMOTE/$DEFAULT_BRANCH"...HEAD 2>/dev/null | grep -v '^specs/' | grep -v '^brainstorm/' | grep -v '^\.' | grep -c . || true)
+COLLAB_CONFIG=".specify/extensions/spex-collab/collab-config.yml"
+PR_BASE=$(yq -r '.pr_base_branch // ""' "$COLLAB_CONFIG" 2>/dev/null || true)
+PR_BASE=${PR_BASE:-$DEFAULT_BRANCH}
+BASE_COMMIT=$("$FORGE" --remote "$TARGET_REMOTE" base-ref --base "$PR_BASE") || exit 1
+CHANGED_FILES=$(git diff --name-only "$BASE_COMMIT...HEAD") || exit 1
+IMPL_FILES=$(printf '%s\n' "$CHANGED_FILES" | grep -cvE '^(specs/|brainstorm/|\.|$)' || true)
 ```
 
 If implementation files exist (`IMPL_FILES` > 0):

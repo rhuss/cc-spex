@@ -124,7 +124,8 @@ After the code review gate passes, update REVIEWERS.md with a code-specific phas
 
 1. **What Changed**: Run `git diff --stat` against the PR base branch to get a summary of changed files:
    ```bash
-   git diff --stat "refs/remotes/$TARGET_REMOTE/$PR_BASE..HEAD" 2>/dev/null
+   BASE_COMMIT=$("$FORGE" --remote "$TARGET_REMOTE" base-ref --base "$PR_BASE") || exit 1
+   git diff --stat "$BASE_COMMIT..HEAD" || exit 1
    ```
 
 2. **Spec Compliance**: Extract findings from REVIEW-CODE.md (compliance score, deviations, covered requirements)

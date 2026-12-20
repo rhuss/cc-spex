@@ -211,7 +211,7 @@ fi
 
 ## Phase 4: PR Action
 
-Before running Option D or B2, read the implementation label configuration.
+Before running a PR action, read the implementation label configuration.
 
 ```bash
 COLLAB_CONFIG=".specify/extensions/spex-collab/collab-config.yml"
@@ -274,6 +274,10 @@ When `EXISTING_PR_NUMBER` is set and `DETACH_ENABLED` is false:
 
 ```bash
 git push -- "$REMOTE" "refs/heads/$CURRENT_BRANCH:refs/heads/$CURRENT_BRANCH" || exit 1
+if [ "${#LABEL_ARGS[@]}" -gt 0 ]; then
+  "$FORGE" edit --number "$EXISTING_PR_NUMBER" "${LABEL_ARGS[@]}" ||
+    printf 'WARNING: Branch pushed, but implementation labels could not be updated.\n' >&2
+fi
 ACTION_TAKEN="pr"
 PR_NUMBER="$EXISTING_PR_NUMBER"
 PR_URL="$EXISTING_PR_URL"
@@ -306,7 +310,8 @@ if [ -f "$REVIEWERS_PATH" ]; then
 fi
 
 # Exclude brainstorm files from the PR branch.
-BRAINSTORM_FILES=$(git diff "refs/remotes/$TARGET_REMOTE/$PR_BASE"..."$BRANCH" --name-only | grep '^brainstorm/' || true)
+BASE_COMMIT=$("$FORGE" --remote "$TARGET_REMOTE" base-ref --base "$PR_BASE") || exit 1
+BRAINSTORM_FILES=$(git diff --name-only "$BASE_COMMIT...$BRANCH" -- brainstorm/) || exit 1
 if [ -n "$BRAINSTORM_FILES" ]; then
   git reset HEAD -- brainstorm/ >/dev/null 2>&1 || true
   git checkout -- brainstorm/ >/dev/null 2>&1 || true
@@ -605,20 +610,32 @@ When `CI_STATUS` is `"failing"`:
    - Get the failing run ID: `gh pr checks "$PR_NUMBER" --json name,state,detailsUrl --jq '.[] | select(.state == "FAILURE") | .detailsUrl' 2>/dev/null`
    - Extract the run ID from the URL and read the failure log: `gh run view <RUN_ID> --log-failed 2>/dev/null`
    - Scope the fix to files in the PR diff: `gh pr diff "$PR_NUMBER" --name-only 2>/dev/null`
-   - Switch to the PR's source branch before editing: `git switch -- "$PR_HEAD_BRANCH" || exit 1`
+   - Switch to the PR's source branch before editing:
+     ```bash
+     if ! git switch -- "$PR_HEAD_BRANCH"; then
+       "$SHIP_STATE" watch-cleanup
+       exit 1
+     fi
+     ```
    - Attempt to fix the issue based on the failure log, restricted to the PR's changed files
    - If a fix is made, commit and push:
      ```bash
-     if [ "$(git branch --show-current)" != "$PR_HEAD_BRANCH" ]; then
-       echo "ERROR: The current branch is not the PR source branch." >&2
+     retry_ci_fix() {
+       if [ "$(git branch --show-current)" != "$PR_HEAD_BRANCH" ]; then
+         echo "ERROR: The current branch is not the PR source branch." >&2
+         return 1
+       fi
+       git add -u || return 1
+       git commit -m "fix: address CI failure (watch mode attempt $((FIX_ATTEMPTS + 1)))
+
+       Assisted-By: 🤖 Claude Code" || return 1
+       git push -- "$REMOTE" "refs/heads/$PR_HEAD_BRANCH:refs/heads/$PR_HEAD_BRANCH" || return 1
+       "$SHIP_STATE" watch-update ci_fix_attempts "$((FIX_ATTEMPTS + 1))"
+     }
+     if ! retry_ci_fix; then
+       "$SHIP_STATE" watch-cleanup
        exit 1
      fi
-     git add -u || exit 1
-     git commit -m "fix: address CI failure (watch mode attempt $((FIX_ATTEMPTS + 1)))
-
-     Assisted-By: 🤖 Claude Code" || exit 1
-     git push -- "$REMOTE" "refs/heads/$PR_HEAD_BRANCH:refs/heads/$PR_HEAD_BRANCH" || exit 1
-     "$SHIP_STATE" watch-update ci_fix_attempts "$((FIX_ATTEMPTS + 1))" || exit 1
      ```
    - Continue the loop (schedule next poll)
 

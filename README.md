@@ -72,7 +72,7 @@ Labels are configurable in `.specify/extensions/spex-collab/collab-config.yml` a
 
 #### Git forges
 
-Spex opens pull requests on GitHub, Gitea, and Forgejo, and merge requests on GitLab. It targets the default branch of `upstream` when configured, or `origin` otherwise. Set `pr_base_branch` in `collab-config.yml` to override it. If an older config pins `main`, change that value to `null` to use automatic detection.
+Spex opens pull requests on GitHub, Gitea, and Forgejo, and merge requests on GitLab. It checks the live default branch of `upstream` when configured, or `origin` otherwise. Set `pr_base_branch` in `collab-config.yml` to override it or when the remote default cannot be verified. Change an old `main` setting to `null` to use automatic detection.
 
 | Forge | API authentication |
 |-------|--------------------|
@@ -81,19 +81,19 @@ Spex opens pull requests on GitHub, Gitea, and Forgejo, and merge requests on Gi
 | Gitea | Set `GITEA_TOKEN` to a token with repository and issue write access |
 | Forgejo | Set `FORGEJO_TOKEN` to a token with repository and issue write access |
 
-The forge helper uses Python 3. Git authenticates branch pushes separately. Forge API authentication requires HTTPS. For a self-hosted instance, set the provider for the checkout, for example `git config --local spex.forge gitea`. If the Git remote URL differs from the web root, set `spex.forge-url` to the instance's HTTPS web root, including its subpath if applicable.
+The forge helper uses Python 3. Git authenticates branch pushes separately. Forge API authentication requires HTTPS. For a self-hosted instance, set the provider for the checkout, for example `git config --local spex.forge gitea`. If Git uses a different hostname, set `spex.forge-url` to the HTTPS web root. Include the instance subpath for a reverse proxy. HTTP(S) Git URLs must include that subpath as well.
 
 For plain Git and unrecognized hosts, spex pushes the branch and gives manual review instructions. Submit watch mode and automatic CI and review triage are available for GitHub.
 
 #### Spec Revision Loop
 
-When a `[Spec]` PR receives review comments, the revision workflow handles the feedback without manual artifact juggling:
+On GitHub, the revision command can read comments from a `[Spec]` PR. For other forges, provide the feedback in the conversation.
 
 ```
 /speckit-spex-collab-revise --pr 42     # Read PR comments, update spec, cascade
 ```
 
-This updates `spec.md` based on the feedback, re-runs `/speckit-clarify` and quality gates (review-spec, review-plan), regenerates `plan.md` and `tasks.md`, appends a revision history entry to `REVIEWERS.md`, commits, pushes, and posts a summary comment on the PR.
+This updates `spec.md`, re-runs `/speckit-clarify` and the quality gates, regenerates `plan.md` and `tasks.md`, records the revisions in `REVIEWERS.md`, and commits and pushes the changes. It also posts a summary comment on GitHub.
 
 If implementation was already started in parallel (before the spec PR was approved), the revised tasks may conflict with existing code:
 
@@ -112,7 +112,7 @@ After the spec is approved, implementation can proceed. Two patterns are support
 
 **Separate PRs** (for larger scopes): Merge the spec PR first, then create one or more implementation PRs. Each implementation PR references the approved spec via `REVIEWERS.md`.
 
-With `spex-collab` enabled, a smart phase split evaluates the feature size before implementation begins (via the `before_implement` hook). Small features (below the configurable file threshold, default 20) silently default to single-phase mode with no prompt. Larger features get a merged phase proposal where adjacent small phases are combined for meaningful review. You confirm or adjust the proposed groupings, then implementation pauses after each phase. At each pause, the `phase-manager` command runs code review, updates `REVIEWERS.md` with code-specific review hints, and offers to create a PR via `gh`.
+With `spex-collab` enabled, a smart phase split evaluates the feature size before implementation begins (via the `before_implement` hook). Small features (below the configurable file threshold, default 20) silently default to single-phase mode with no prompt. Larger features get a merged phase proposal where adjacent small phases are combined for meaningful review. You confirm or adjust the proposed groupings, then implementation pauses after each phase. At each pause, `phase-manager` runs code review, updates `REVIEWERS.md`, and offers to open or update a review request on the configured forge.
 
 ```
 /speckit-implement                        # Starts with phase split proposal
@@ -492,7 +492,7 @@ These commands are provided by spex extensions and available after `/spex:init`.
 | `/speckit-spex-gates-review-plan` | spex-gates | Review plan (fires automatically via hook) |
 | `/speckit-spex-gates-review-code` | spex-gates | Review code compliance (fires automatically via hook), includes spec-declared constants drift check |
 | `/speckit-spex-walkthrough` | spex | Try the feature: a testability check (one line and no files when nothing can be tried by hand), a tutorial-style `RUNBOOK.md` (each step says why, the exact command, and what you should see), then a co-pilot session where you run each command yourself (it lands on the clipboard) or let the agent run it with full expected-versus-actual output. Light and full fixture modes; advisory (never hard-blocks). `--draft` drafts without running; `--force` overrides a not-testable verdict; `<feature>` runs a drafted runbook later |
-| `/speckit-spex-submit` | spex | Push and create PR for team review. Runs verification, commits outstanding changes, creates PR with spec-linked body and REVIEWERS.md. `--watch`: monitor CI, auto-fix failures, triage review comments |
+| `/speckit-spex-submit` | spex | Verify, commit outstanding changes, and push for review with the spec and REVIEWERS.md linked. On GitHub, `--watch` monitors CI, attempts fixes, and triages reviews. |
 | `/speckit-spex-finish` | spex | Verify + walkthrough gate + squash + merge/keep (land the code). Runs `/speckit-spex-gates-verify` first and stops before squash or merge when any gate fails (skips the run when a pass is already recorded for the current code). Then reads the runbook status (from `/speckit-spex-walkthrough`) and offers to run or resume it when it is not passed (a drafted runbook can also be skipped and marked done, recording every step as skipped), squashes commits with a conventional commit message, merges or keeps. When spex-detach enabled: archives specs to sibling repo and preserves the spec dir back to the main checkout before removing the worktree. `--no-verify`: skip verification. `--no-walkthrough`: skip the walkthrough gate |
 | `/speckit-spex-gates-verify` | spex-gates | Verification only (finish runs it first) |
 | `/speckit-spex-deep-review-review` | spex-deep-review | Multi-perspective code review with 5 agents |

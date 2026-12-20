@@ -18,13 +18,14 @@ spex_forge = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(spex_forge)
 
 
-def checkout(target, source, provider=""):
+def checkout(target, source, provider="", web_root=""):
     values = {
         ("remote",): "origin\nupstream",
         ("remote", "get-url", "--", "upstream"): target,
         ("remote", "get-url", "--push", "--", "origin"): source,
         ("remote", "get-url", "--push", "--", "upstream"): target,
         ("config", "--local", "--get", "spex.forge"): provider,
+        ("config", "--local", "--get", "spex.forge-url"): web_root,
         ("branch", "--show-current"): "feature/review",
         ("rev-parse", "--show-toplevel"): os.getcwd(),
     }
@@ -81,6 +82,65 @@ class ForgeTests(unittest.TestCase):
     def test_distinct_http_ports_do_not_match(self):
         forge, _ = checkout("http://localhost:3000/team/base.git", "http://localhost:4000/dev/fork.git", "gitea")
         self.assertEqual(forge.push_remote, "upstream")
+
+    def test_custom_web_root_maps_same_ssh_endpoint(self):
+        forge, link = checkout("git@git.example.test:team/base.git",
+                               "ssh://git@git.example.test:22/dev/fork.git",
+                               "gitea", "https://review.example.test/forge")
+        self.assertEqual(forge.push_remote, "origin")
+        self.assertEqual(forge.source_repo, "dev/fork")
+        self.assertEqual(link, "https://review.example.test/forge/dev/fork/src/branch/feature/review/specs/Review%20Guide.md")
+        self.assertEqual(forge.source_location("git@different.test:dev/fork.git"), ("", ""))
+        self.assertEqual(forge.source_location("ssh://git@git.example.test:2222/dev/fork.git"), ("", ""))
+
+    def test_http_forks_must_share_the_configured_instance_path(self):
+        forge, link = checkout("https://git.example.test/a/team/base.git",
+                               "https://git.example.test/a/dev/fork.git",
+                               "gitea", "https://review.example.test/a")
+        self.assertEqual(forge.push_remote, "origin")
+        self.assertEqual(link, "https://review.example.test/a/dev/fork/src/branch/feature/review/specs/Review%20Guide.md")
+        self.assertEqual(forge.source_location("https://git.example.test/another/dev/fork.git"), ("", ""))
+        self.assertEqual(forge.source_location("https://review.example.test/b/dev/fork.git"), ("", ""))
+
+    def test_short_forge_page_can_still_have_more_results(self):
+        forge, _ = checkout("https://gitea.com/team/base.git", "https://gitea.com/dev/fork.git")
+        review = {"number": 2, "head": {"ref": "feature/review", "repo": {"full_name": "dev/fork"}},
+                  "base": {"ref": "master"}}
+        forge.request = Mock(side_effect=[
+            [{**review, "head": {"ref": "other"}}], [review], [],
+        ])
+        self.assertEqual(forge.find("feature/review", "master"), review)
+        self.assertEqual(forge.request.call_count, 2)
+        self.assertIn("page=2", forge.request.call_args.args[1])
+
+    def test_live_base_is_fetched_with_no_tracking_ref_and_cached_head_is_not_used(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            remote = root / "remote"
+            local = root / "local"
+            subprocess.run(["git", "init", "--initial-branch=trunk", str(remote)], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(remote), "-c", "user.name=Spex Test",
+                            "-c", "user.email=spex@example.com", "commit", "--allow-empty", "-m", "Base"],
+                           check=True, capture_output=True)
+            subprocess.run(["git", "init", str(local)], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(local), "remote", "add", "upstream", str(remote)],
+                           check=True, capture_output=True)
+            command = [sys.executable, str(SCRIPT)]
+            context = subprocess.check_output([*command, "context"], cwd=local, text=True)
+            self.assertEqual(json.loads(context)["default_branch"], "trunk")
+            commit = subprocess.check_output([*command, "base-ref", "--base", "trunk"], cwd=local, text=True).strip()
+            expected = subprocess.check_output(["git", "-C", str(remote), "rev-parse", "HEAD"], text=True).strip()
+            self.assertEqual(commit, expected)
+            subprocess.run(["git", "-C", str(local), "symbolic-ref", "refs/remotes/upstream/HEAD",
+                            "refs/remotes/upstream/trunk"], check=True)
+            subprocess.run(["git", "-C", str(local), "remote", "set-url", "upstream", str(root / "missing")],
+                           check=True)
+            context = subprocess.check_output([*command, "context"], cwd=local, text=True)
+            self.assertEqual(json.loads(context)["default_branch"], "")
+            failed = subprocess.run([*command, "base-ref", "--base", "trunk"], cwd=local,
+                                    text=True, capture_output=True)
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertIn("Git fetch failed", failed.stderr)
 
     def test_http_is_rejected_before_credentials_or_transport(self):
         for provider in ("github", "gitlab", "gitea", "forgejo"):
