@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+from typing import Optional, Sequence, Tuple
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, unquote, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -311,48 +312,95 @@ class Forge:
             "number": pr.get("iid") or pr["number"], "url": pr.get("web_url") or pr["html_url"],
         }
 
-    def update(self, pr, title=None, body=None, labels=(), replace=()):
-        number = self.result(pr, "")["number"]
-        path = f"{self.pulls_path}/{number}"
-        current = {label if isinstance(label, str) else label["name"] for label in pr.get("labels", [])}
-        add = set(labels)
-        remove = set()
-        if replace and replace[0] != replace[1] and replace[0] in current:
-            remove.add(replace[0])
-            add.add(replace[1])
-        add -= current
-        fields = {}
-        if title is not None:
-            fields["title"] = title
-        if body is not None:
-            fields["description" if self.provider == "gitlab" else "body"] = body
+    def _plan_label_changes(
+        self, review: dict, labels: Sequence[str], replace: Optional[Sequence[str]]
+    ) -> Tuple[set, set, dict]:
+        """Find the label changes the target forge can apply."""
+        current_label_names = set()
+        for label in review.get("labels", []):
+            if isinstance(label, str):
+                current_label_names.add(label)
+            else:
+                current_label_names.add(label["name"])
 
-        available = {}
-        if add or remove:
-            available = {label["name"]: label["id"] for label in self.pages(self.repo_path + "/labels")}
-            for missing in sorted(add - available.keys()):
-                print(f"WARNING: label {missing!r} does not exist; create it in the forge to enable it.",
-                      file=sys.stderr)
-            # Keep the old label if the configured replacement is unavailable.
-            if replace and replace[1] not in available:
-                remove.discard(replace[0])
-            add &= available.keys()
+        labels_to_add = set(labels)
+        labels_to_remove = set()
+        if replace and replace[0] != replace[1] and replace[0] in current_label_names:
+            labels_to_remove.add(replace[0])
+            labels_to_add.add(replace[1])
+        labels_to_add.difference_update(current_label_names)
+        if not labels_to_add and not labels_to_remove:
+            return labels_to_add, labels_to_remove, {}
+
+        available_label_ids = {}
+        for label in self.pages(f"{self.repo_path}/labels"):
+            available_label_ids[label["name"]] = label["id"]
+        for missing_label in sorted(labels_to_add - available_label_ids.keys()):
+            print(
+                f"WARNING: label {missing_label!r} does not exist; create it in the forge to enable it.",
+                file=sys.stderr,
+            )
+
+        # Preserve the old label when the requested replacement is unavailable.
+        if replace and replace[1] not in available_label_ids:
+            labels_to_remove.discard(replace[0])
+        labels_to_add.intersection_update(available_label_ids)
+        return labels_to_add, labels_to_remove, available_label_ids
+
+    def update(
+        self,
+        pr: dict,
+        title: Optional[str] = None,
+        body: Optional[str] = None,
+        labels: Sequence[str] = (),
+        replace: Optional[Sequence[str]] = (),
+    ) -> dict:
+        """Apply the requested review fields and label changes."""
+        review_number = self.result(pr, "")["number"]
+        review_path = f"{self.pulls_path}/{review_number}"
+        labels_to_add, labels_to_remove, available_label_ids = self._plan_label_changes(
+            pr, labels, replace
+        )
+
+        review_fields = {}
+        if title is not None:
+            review_fields["title"] = title
+        if body is not None:
+            if self.provider == "gitlab":
+                review_fields["description"] = body
+            else:
+                review_fields["body"] = body
+
+        # GitLab accepts field and label changes in the same request.
         if self.provider == "gitlab":
-            if add:
-                fields["add_labels"] = ",".join(sorted(add))
-            if remove:
-                fields["remove_labels"] = ",".join(sorted(remove))
-            return self.request("PUT", path, fields) if fields else pr
-        if fields:
-            pr = self.request("PATCH", path, fields)
-        labels_path = f"{self.repo_path}/issues/{number}/labels"
-        if add:
-            values = sorted(add) if self.provider == "github" else [available[name] for name in sorted(add)]
-            self.request("POST", labels_path, {"labels": values})
-        for name in sorted(remove):
-            identifier = quote(name, safe="") if self.provider == "github" else available.get(name)
-            if identifier is not None:
-                self.request("DELETE", f"{labels_path}/{identifier}")
+            if labels_to_add:
+                review_fields["add_labels"] = ",".join(sorted(labels_to_add))
+            if labels_to_remove:
+                review_fields["remove_labels"] = ",".join(sorted(labels_to_remove))
+            if review_fields:
+                return self.request("PUT", review_path, review_fields)
+            return pr
+
+        # The other forges update labels separately from the review fields.
+        if review_fields:
+            pr = self.request("PATCH", review_path, review_fields)
+        labels_path = f"{self.repo_path}/issues/{review_number}/labels"
+        if labels_to_add:
+            sorted_label_names = sorted(labels_to_add)
+            if self.provider == "github":
+                label_values = sorted_label_names
+            else:
+                label_values = []
+                for label_name in sorted_label_names:
+                    label_values.append(available_label_ids[label_name])
+            self.request("POST", labels_path, {"labels": label_values})
+        for label_name in sorted(labels_to_remove):
+            if self.provider == "github":
+                label_identifier = quote(label_name, safe="")
+            else:
+                label_identifier = available_label_ids.get(label_name)
+            if label_identifier is not None:
+                self.request("DELETE", f"{labels_path}/{label_identifier}")
         return pr
 
     def publish(self, args):
