@@ -384,7 +384,7 @@ If `AUTONOMOUS_MODE` is true AND `IN_WORKTREE` is false: skip the prompt and go 
 **"Code is squashed and ready. How would you like to land it?"**
 
 1. **If `EXISTING_PR_NUMBER` is set:** **"Merge PR #${EXISTING_PR_NUMBER}"**: "Merge the pull request via gh"
-   **Otherwise:** **"Merge to default branch"**: "Fast-forward merge into the default branch, clean up branch and worktree"
+   **Otherwise:** **"Merge to default branch"**: "Merge into the default branch and clean up. Pause edits to the spec in both checkouts until cleanup finishes."
 2. **"Keep branch as-is"**: "Leave branch for manual handling later"
 
 ## Phase 5: Execute Action
@@ -438,32 +438,10 @@ Assisted-By: 🤖 Claude Code"
 Assisted-By: 🤖 Claude Code" 2>&1
 fi
 cd "$MAIN_WORKTREE"
-```
-
-Then clean up state files in BOTH locations:
-```bash
-rm -f "$WORKTREE_PATH/.specify/.spex-state"
-rm -f "$MAIN_WORKTREE/.specify/.spex-state"
-if [ -n "${SHIP_STATE_FILE:-}" ] && [ -f "$SHIP_STATE_FILE" ]; then
-  rm -f "$SHIP_STATE_FILE"
-fi
-STATE_CLEANED=true
 ACTION_TAKEN="merge"
-
-# Preserve spec artifacts back to the main checkout before removing the worktree.
-# In detach mode the spec dir is git-excluded and exists only in the worktree, so
-# nothing else copies it back; this guards against losing it (FR-039). No-op when
-# detach is off.
-PRESERVE=".specify/extensions/spex/scripts/spex-finish-preserve-specs.sh"
-[ -f "$PRESERVE" ] || PRESERVE="spex/scripts/spex-finish-preserve-specs.sh"
-# Use the Phase 0-resolved FEATURE_DIR (the spec dir finish actually operated on),
-# not a re-derived specs/$CURRENT_BRANCH, so preservation never misses the dir when
-# the spec directory name differs from the branch name.
-"$PRESERVE" "$WORKTREE_PATH" "$MAIN_WORKTREE" "${FEATURE_DIR:-specs/$CURRENT_BRANCH}" || true
-
-git worktree remove "$WORKTREE_PATH" 2>&1
-git branch -d "$CURRENT_BRANCH" 2>&1 || git branch -D "$CURRENT_BRANCH" 2>&1
 ```
+
+Continue with **Worktree cleanup after a merge** below.
 
 **If NOT in a worktree:**
 
@@ -490,7 +468,12 @@ Merged `<branch>` into `<default-branch>`. Feature branch deleted.
 When `EXISTING_PR_NUMBER` is set and the user selected "Merge PR #...":
 
 ```bash
-MERGE_OUTPUT=$(gh pr merge "$EXISTING_PR_NUMBER" --squash --delete-branch 2>&1)
+if [ "$IN_WORKTREE" = true ]; then
+  # Leave branch deletion to the confirmed worktree cleanup.
+  MERGE_OUTPUT=$(gh pr merge "$EXISTING_PR_NUMBER" --squash 2>&1)
+else
+  MERGE_OUTPUT=$(gh pr merge "$EXISTING_PR_NUMBER" --squash --delete-branch 2>&1)
+fi
 MERGE_EXIT=$?
 ```
 
@@ -534,7 +517,14 @@ else
 fi
 ```
 
-Then handle worktree cleanup (same prompt-before-cleanup pattern as Option A, including the spec-preservation step with `spex-finish-preserve-specs.sh` before any `git worktree remove`).
+After a successful PR merge, if the feature has a worktree, always prompt with `{harness:interactive-choice}` (single-select, header: "Worktree cleanup"):
+
+**"The PR is merged. Clean up the local worktree and branch?"**
+
+1. **"Clean up"**: "Preserve detached specs first. Pause edits to the spec in both checkouts until cleanup finishes."
+2. **"Keep worktree"**: "Leave the worktree, local branch, and state for later."
+
+Only on **Clean up**, set `PR_WORKTREE_CLEANUP_CONFIRMED=true` and use **Worktree cleanup after a merge** below. Use Phase 2's `REPO_ROOT` as `WORKTREE_PATH`. On **Keep worktree**, report its path and stop before Phase 6 and the completion hooks.
 
 ### Option C: Push Clean PR Branch
 
@@ -584,9 +574,73 @@ When ready to land:
   /speckit-spex-finish    Run again to merge
 ```
 
+### Worktree cleanup after a merge
+
+Use this block after Option A or B merges a feature that has a worktree. On failure, stop and report the path of the retained worktree. Leave the local branch and state in place if preservation fails, and skip Phase 6 and post-completion hooks. If the copy reports a spec changed in the main checkout, reconcile that file in both checkouts before retrying.
+
+To retry cleanup, use this block with the original worktree, feature directory, and merge action. For a PR merge, use the same PR number and ask for cleanup confirmation again. Pause edits to the spec in both checkouts until cleanup finishes. Finish rechecks the main checkout after staging the copy. The final installation still requires exclusive access to the spec directories.
+
+```bash
+cd "$MAIN_WORKTREE" || exit 1
+
+if [ "${ACTION_TAKEN:-}" = pr-merge ] && [ "${PR_WORKTREE_CLEANUP_CONFIRMED:-}" != true ]; then
+  printf 'Worktree kept at %s. Confirm cleanup first.\n' "$WORKTREE_PATH" >&2
+  exit 1
+fi
+
+# A retry can find new commits on the branch that were never part of the merge.
+BRANCH_REF="refs/heads/$CURRENT_BRANCH"
+DEFAULT_REF="refs/heads/$DEFAULT_BRANCH"
+BRANCH_TIP=$(git rev-parse --verify "$BRANCH_REF") || exit 1
+if [ "$(git -C "$WORKTREE_PATH" symbolic-ref -q HEAD)" != "$BRANCH_REF" ]; then
+  printf 'ERROR: Worktree kept at %s. It no longer has %s checked out.\n' "$WORKTREE_PATH" "$CURRENT_BRANCH" >&2
+  exit 1
+fi
+if ! git merge-base --is-ancestor "$BRANCH_TIP" "$DEFAULT_REF"; then
+  # A squash merge proves inclusion only for the PR's merged head.
+  PR_HEAD=""
+  PR_MERGE_COMMIT=""
+  if [ "${ACTION_TAKEN:-}" = pr-merge ] && [ -n "${EXISTING_PR_NUMBER:-}" ]; then
+    MERGED_PR=$(gh pr view "$EXISTING_PR_NUMBER" --json state,headRefOid,mergeCommit \
+      --jq 'select(.state == "MERGED" and .mergeCommit.oid != null) | [.headRefOid, .mergeCommit.oid] | @tsv') || exit 1
+    read -r PR_HEAD PR_MERGE_COMMIT <<< "$MERGED_PR"
+  fi
+  if [ "$BRANCH_TIP" != "$PR_HEAD" ] || [ -z "$PR_MERGE_COMMIT" ] ||
+     ! git merge-base --is-ancestor "$PR_MERGE_COMMIT" "$DEFAULT_REF"; then
+    printf 'ERROR: Worktree kept at %s. The branch may contain unmerged commits.\n' "$WORKTREE_PATH" >&2
+    exit 1
+  fi
+fi
+
+# In detach mode the spec exists only on disk. Use Phase 0's resolved path
+# so a spec directory named differently from its branch is still preserved.
+PRESERVE=".specify/extensions/spex/scripts/spex-finish-preserve-specs.sh"
+[ -f "$PRESERVE" ] || PRESERVE="spex/scripts/spex-finish-preserve-specs.sh"
+if ! sh "$PRESERVE" "$WORKTREE_PATH" "$MAIN_WORKTREE" "${FEATURE_DIR:-specs/$CURRENT_BRANCH}"; then
+  printf 'ERROR: Could not preserve the specs. Worktree kept at %s. Fix the copy error before removing it.\n' "$WORKTREE_PATH" >&2
+  exit 1
+fi
+
+if [ "$(git -C "$WORKTREE_PATH" symbolic-ref -q HEAD)" != "$BRANCH_REF" ] ||
+   [ "$(git rev-parse --verify "$BRANCH_REF")" != "$BRANCH_TIP" ]; then
+  printf 'ERROR: Worktree kept at %s. Its branch changed during cleanup.\n' "$WORKTREE_PATH" >&2
+  exit 1
+fi
+rm -f "$WORKTREE_PATH/.specify/.spex-state" || exit 1
+git worktree remove "$WORKTREE_PATH" || exit 1
+# Delete only the exact tip checked above, even if another process advances it.
+if ! git update-ref --no-deref -d "$BRANCH_REF" "$BRANCH_TIP"; then
+  printf 'ERROR: Worktree removed, but local branch %s was kept.\n' "$CURRENT_BRANCH" >&2
+  exit 1
+fi
+# A retry may run after another session has started in the main checkout.
+# Only the state inside the removed worktree belongs to this cleanup.
+STATE_CLEANED=true
+```
+
 ## Phase 6: State and Status Line Cleanup
 
-After executing any option, handle the state file. Skip if already cleaned during worktree removal (Option A sets `STATE_CLEANED=true`):
+After a successful action, handle the state file. Skip if worktree cleanup already set `STATE_CLEANED=true`:
 
 ```bash
 if [ "${STATE_CLEANED:-false}" != "true" ]; then
@@ -607,6 +661,16 @@ This removes the state file, which dismisses the status line.
 - If it exists, read it and look for entries under the `hooks.after_finish` key
 - If the YAML cannot be parsed or is invalid, skip hook checking silently and continue normally
 - Filter out hooks where `enabled` is explicitly `false`. Treat hooks without an `enabled` field as enabled by default.
+- Skip the legacy Spex state cleanup hook. Phase 6 and worktree cleanup already handle the finishing run's state. An older extension registration may still list this hook.
+
+  For each enabled hook, use its registered command and arguments as `HOOK_COMMAND` and `HOOK_ARGS`:
+
+  ```bash
+  if [ "$HOOK_COMMAND" = "speckit.spex.flow-state" ] && [ "$HOOK_ARGS" = "cleanup" ]; then
+    continue
+  fi
+  ```
+
 - For each remaining hook, do **not** attempt to interpret or evaluate hook `condition` expressions:
   - If the hook has no `condition` field, or it is null/empty, treat the hook as executable
   - If the hook defines a non-empty `condition`, skip the hook and leave condition evaluation to the HookExecutor implementation

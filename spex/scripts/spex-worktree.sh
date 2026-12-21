@@ -26,6 +26,8 @@
 
 set -euo pipefail
 
+. "$(dirname "$0")/spex-copy-tree.sh"
+
 REGISTRY_REL=".specify/extensions/.registry"
 WORKTREE_CONFIG_REL=".specify/extensions/spex-worktrees/worktree-config.yml"
 STATE_REL=".specify/.spex-state"
@@ -43,6 +45,7 @@ Usage:
   spex-worktree.sh prepare --short-name <name> [--description <text>] [--branch <exact-name>]
   spex-worktree.sh finalize
   spex-worktree.sh adopt
+  spex-worktree.sh check-removal <worktree-path>
 EOF
 }
 
@@ -251,15 +254,12 @@ display_path() {
 # belongs to the running specify is moved in (move_matching_state).
 copy_config() {
   local src="$1" dst="$2"
-  command -v rsync >/dev/null 2>&1 || { echo "ERROR: rsync is required to copy configuration" >&2; return 1; }
 
   if [ -d "$src/.specify" ]; then
-    rsync -a --exclude='.git' \
-      --exclude='/.spex-state' --exclude='/.pr-triage-state.json' --exclude='/.*-state*' \
-      "$src/.specify/" "$dst/.specify/" || return 1
+    spex_copy_tree specify "$src/.specify" "$dst/.specify" || return 1
   fi
   if [ -d "$src/.claude" ]; then
-    rsync -a --exclude='/worktrees/' "$src/.claude/" "$dst/.claude/" || return 1
+    spex_copy_tree claude "$src/.claude" "$dst/.claude" || return 1
   fi
 
   # Only gitignored configuration comes from the source checkout. Tracked
@@ -277,10 +277,8 @@ copy_config() {
   # (for example .claude/skills -> ../.agents/skills/) dangle in a fresh
   # worktree when their target is gitignored. Copy such targets.
   local link target rel
-  while IFS= read -r link; do
-    [ -n "$link" ] || continue
-    target=$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$src/$link" 2>/dev/null) || continue
-    [ -d "$target" ] || continue
+  while IFS= read -r -d '' link; do
+    target=$(cd -P "$src/$link" 2>/dev/null && pwd -P) || continue
     case "$target" in
       "$src"/*) rel="${target#"$src"/}" ;;
       *) continue ;;
@@ -289,9 +287,8 @@ copy_config() {
       .claude/*|.specify/*) continue ;;
     esac
     [ -e "$dst/$rel" ] && continue
-    mkdir -p "$dst/$(dirname "$rel")" || return 1
-    rsync -a "$target/" "$dst/$rel/" || return 1
-  done < <(cd "$src" && find .claude .specify -path '.claude/worktrees' -prune -o -type l -print 2>/dev/null || true)
+    spex_copy_tree merge "$target" "$dst/$rel" || return 1
+  done < <(cd "$src" && find .claude .specify -path '.claude/worktrees' -prune -o -type l -print0 2>/dev/null || true)
   return 0
 }
 
@@ -1126,8 +1123,9 @@ Assisted-By: 🤖 Claude Code" -- "$spec_dir") || die "committing $spec_dir to $
   # The spec directory may be absent from the worktree when specs are
   # gitignored (stealth mode) or could not be committed.
   if [ -d "$root/$spec_dir" ] && [ ! -d "$path/$spec_dir" ]; then
-    mkdir -p "$path/$(dirname "$spec_dir")"
-    rsync -a "$root/$spec_dir/" "$path/$spec_dir/"
+    if ! spex_copy_tree merge "$root/$spec_dir" "$path/$spec_dir"; then
+      die "copying $spec_dir into $path failed; the worktree and source specs were kept"
+    fi
   fi
 
   mkdir -p "$path/.specify"
@@ -1153,10 +1151,21 @@ cmd_adopt() {
   adopt_impl "WORKTREE_CREATED"
 }
 
+cmd_check_removal() {
+  [ "$#" -eq 1 ] || { usage; exit 2; }
+  local worktree_path="$1" git_dir
+  git_dir=$(git -C "$worktree_path" rev-parse --absolute-git-dir 2>/dev/null) ||
+    die "cannot verify pending spec preservation for $worktree_path"
+  # The journal also protects worktrees retained by older versions of Finish.
+  if [ -e "$git_dir/spex-finish-pending" ] || [ -e "$git_dir/spex-finish-retry.json" ]; then
+    die "spec preservation is pending for $worktree_path. Finish the handoff before removing this worktree."
+  fi
+}
+
 main() {
   local sub="${1:-}"
   case "$sub" in
-    prepare|finalize|adopt) ;;
+    prepare|finalize|adopt|check-removal) ;;
     -h|--help) usage; exit 0 ;;
     *) usage; exit 2 ;;
   esac
@@ -1166,6 +1175,7 @@ main() {
     prepare) cmd_prepare "$@" ;;
     finalize) cmd_finalize "$@" ;;
     adopt) cmd_adopt "$@" ;;
+    check-removal) cmd_check_removal "$@" ;;
   esac
 }
 
