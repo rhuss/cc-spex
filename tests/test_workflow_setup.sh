@@ -148,10 +148,12 @@ tmp_source_case() {
   cp -R "$REPO_ROOT/spex/." "$copy/"
   project="$(new_project "tmp-source-$label")"
 
-  out="$(TMPDIR="$tmpdir" setup_in "$project" "$copy" \
-    -i integration=claude -i extensions=recommended -i security=safe)" ||
+  out="$(TMPDIR="$tmpdir" CLAUDE_PLUGIN_ROOT= setup_in "$project" "$copy" \
+    -i integration=claude -i extensions=recommended -i security=autonomous)" ||
     fail "$label: setup from $copy failed: $(cat "$project.log")"
   assert_completed "$label" "$out"
+  jq -e '.permissions.allow == ["Skill", "Bash(specify *)"]' "$project/.claude/settings.local.json" >/dev/null ||
+    fail "$label: setup from a temporary source approved an init script"
   for ext in $ALL_SPEX_EXTENSIONS; do
     [ -f "$project/.specify/extensions/$ext/extension.yml" ] ||
       fail "$label: extension $ext not installed from $copy"
@@ -478,8 +480,25 @@ LEGACY_RULES_JQ='[.permissions.allow[] | select(. == "Bash(*)" or . == "Read(*)"
 
 # YOLO writes bare Bash, Read, Edit and Write, once each.
 yolo="$(new_project permissions-yolo)"
+# A committed settings.json that already exists (the scenario of issue 62): it
+# holds a team rule that is not a spex level, and must come out byte-identical.
+mkdir -p "$yolo/.claude"
+# Pretty-printed with a non-empty hook: `specify init` rewrites settings.json in that shape and drops
+# an empty "hooks":{"Stop":[]}, which would change the bytes without any spex code involved.
+printf '%s' '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"true"}]}]},"permissions":{"allow":["Bash(npm test)"]}}' | jq . > "$yolo/.claude/settings.json"
+yolo_committed_hash="$(shasum -a 256 "$yolo/.claude/settings.json" | awk '{print $1}')"
 run_case "yolo permissions" "$yolo" -i integration=claude -i extensions=recommended -i security=yolo
-yolo_settings="$yolo/.claude/settings.json"
+# The rules go to the personal settings.local.json, never the committed settings.json.
+yolo_settings="$yolo/.claude/settings.local.json"
+[ "$(shasum -a 256 "$yolo/.claude/settings.json" | awk '{print $1}')" = "$yolo_committed_hash" ] ||
+  fail "yolo permissions: the committed settings.json changed: $(cat "$yolo/.claude/settings.json")"
+if jq -e '.permissions.defaultMode' "$yolo/.claude/settings.json" >/dev/null 2>&1; then
+  fail "yolo permissions: defaultMode reached the committed settings.json: $(cat "$yolo/.claude/settings.json")"
+fi
+# The status line step and the permissions step both write settings.local.json:
+# the status line must survive the permissions write.
+jq -e '.statusLine.command | endswith("spex-ship-statusline.sh")' "$yolo_settings" >/dev/null ||
+  fail "yolo permissions: the status line is missing from settings.local.json: $(cat "$yolo_settings")"
 jq -e '.permissions.defaultMode == "bypassPermissions"' "$yolo_settings" >/dev/null ||
   fail "yolo permissions: defaultMode is not bypassPermissions: $(cat "$yolo_settings")"
 for tool in Bash Read Edit Write; do
@@ -488,9 +507,30 @@ for tool in Bash Read Edit Write; do
 done
 jq -e "$LEGACY_RULES_JQ" "$yolo_settings" >/dev/null ||
   fail "yolo permissions: a Tool(*) form was written: $(cat "$yolo_settings")"
-printf '%s' "$RUN_OUTPUT" | grep -qE "Permissions configured in \.claude/settings\.json \([0-9]+ rules added\)" ||
+printf '%s' "$RUN_OUTPUT" | grep -qE "Permissions configured in \.claude/settings\.local\.json \([0-9]+ rules added\)" ||
   fail "yolo permissions: the setup report does not show the apply result: $RUN_OUTPUT"
 echo "PASS: security=yolo writes bare Bash, Read, Edit, Write and no Tool(*) forms"
+
+standard="$(new_project permissions-standard)"
+installed_plugin="$SCRATCH/installed Spex"
+mkdir -p "$standard/.claude" "$installed_plugin/scripts"
+cp "$SRC/scripts/spex-init.sh" "$installed_plugin/scripts/spex-init.sh"
+printf '%s' '{"permissions":{"allow":["Bash(npm test)","Bash(*spex-init.sh*)","Bash(C:/*/spex-init.sh --refresh)"]}}' \
+  > "$standard/.claude/settings.local.json"
+CLAUDE_PLUGIN_ROOT="$installed_plugin" run_case "standard permissions" "$standard" \
+  -i integration=claude -i extensions=recommended -i security=autonomous
+init_script="$installed_plugin/scripts/spex-init.sh"
+if command -v cygpath >/dev/null 2>&1; then
+  init_script=$(cygpath -am "$init_script")
+fi
+jq -e --arg command "'$init_script'" '
+  .permissions.allow == ["Bash(npm test)", "Skill", "Bash(specify *)",
+    "Bash(\($command))", "Bash(\($command) --refresh)", "Bash(\($command) --update)"]
+' "$standard/.claude/settings.local.json" >/dev/null ||
+  fail "standard permissions: expected the installed script's exact paths and preserved user rules"
+grep -qF "Removed: .claude/settings.local.json" <<<"$RUN_OUTPUT" ||
+  fail "standard permissions: the setup report omits the obsolete approvals it removed"
+echo "PASS: Standard approves only the installed init commands and removes obsolete wildcard rules"
 
 # security=safe adds no rules but still migrates legacy ones, in both files,
 # and the setup report relays the Migrated lines.
