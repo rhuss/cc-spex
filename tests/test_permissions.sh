@@ -1054,10 +1054,15 @@ before=$(sum "$PROJ/.claude/settings.local.json")
 run_perms apply --init-script "$installed_script" Skill 'Bash(specify *)'
 assert_eq "reapplying Standard leaves the file byte-identical" "$before" "$(sum "$PROJ/.claude/settings.local.json")"
 
-put .claude/settings.local.json '{"permissions":{"allow":["Bash(npm test)","Skill","Bash(specify *)","Bash(/*/spex-init.sh)"]}}'
+put .claude/settings.local.json '{"permissions":{"allow":["Bash(npm test)","Skill","Bash(specify *)","Bash(/*/spex-init.sh)","Bash(/*/spex-init.sh --refresh)","Bash(C:/*/spex-init.sh --update)"]}}'
 run_perms migrate --init-script "$installed_script"
 assert_eq "refresh replaces old Standard rules using the installed path" "$expected" "$(allow .claude/settings.local.json)"
 assert_contains "refresh reports the removed wildcard" 'Removed: .claude/settings.local.json' "$ERR"
+
+put .claude/settings.local.json '{"permissions":{"allow":["Skill","Bash(/*/spex-init.sh --refresh)","Bash(C:/*/spex-init.sh --refresh)"]}}'
+run_perms migrate --init-script "$installed_script"
+expected_refresh=$(jq -cn --arg path "'$expected_path'" '["Skill","Bash(\($path) --refresh)"]')
+assert_eq "partial legacy approvals keep only the refresh variant" "$expected_refresh" "$(allow .claude/settings.local.json)"
 
 git -C "$PROJ" init -q
 put .claude/settings.local.json '{"permissions":{"allow":["Skill","Bash(/*/spex-init.sh)"]}}'
@@ -1085,6 +1090,32 @@ assert_eq "local custom permissions are kept" '["Skill","Bash(/opt/custom/spex-i
 assert_eq "the ask list is kept" '["Bash(*spex-init.sh*)"]' "$(jq -c '.permissions.ask' "$PROJ/.claude/settings.json")"
 assert_contains "shared wildcard removal is reported" 'Removed: .claude/settings.json' "$ERR"
 assert_contains "local wildcard removal is reported" 'Removed: .claude/settings.local.json' "$ERR"
+
+echo "Test: refresh rotates exact approvals within the same Spex plugin cache"
+make_project
+plugin_cache="$TMPROOT/Claude config/plugins/cache/test-market/spex"
+previous_script="$plugin_cache/1.2.0/scripts/spex-init.sh"
+current_script="$plugin_cache/1.3.0/scripts/spex-init.sh"
+mkdir -p "$(dirname "$current_script")"
+cp "$REPO_ROOT/spex/scripts/spex-init.sh" "$current_script"
+# Only the current version exists. The previous approval can outlive its file.
+if command -v cygpath >/dev/null 2>&1; then
+  previous_script=$(cygpath -am "$previous_script")
+  current_rule_path=$(cygpath -am "$current_script")
+else
+  current_rule_path="$current_script"
+fi
+previous_rules=$(jq -cn --arg path "'$previous_script'" \
+  '{permissions:{allow:["Skill","Bash(\($path) --update)","Bash(/opt/custom/spex-init.sh --refresh)"]}}')
+put .claude/settings.local.json "$previous_rules"
+run_perms migrate --init-script "$current_script"
+expected_rotated=$(jq -cn --arg path "'$current_rule_path'" \
+  '["Skill","Bash(/opt/custom/spex-init.sh --refresh)","Bash(\($path) --update)"]')
+assert_eq "old version is replaced without expanding its variants or editing custom commands" "$expected_rotated" "$(allow .claude/settings.local.json)"
+assert_contains "the rotation is reported" 'Removed: .claude/settings.local.json' "$ERR"
+before=$(sum "$PROJ/.claude/settings.local.json")
+run_perms migrate --init-script "$current_script"
+assert_eq "a second refresh leaves the approvals byte-identical" "$before" "$(sum "$PROJ/.claude/settings.local.json")"
 
 echo "Test: usage errors exit 2 and change nothing"
 make_project

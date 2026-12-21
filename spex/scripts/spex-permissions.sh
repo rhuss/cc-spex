@@ -250,10 +250,34 @@ def obsolete_init_rules: [
   "Bash(C:/*/spex-init.sh)", "Bash(C:/*/spex-init.sh --refresh)", "Bash(C:/*/spex-init.sh --update)"
 ];
 def without_obsolete_init: map(. as $rule | select(any(obsolete_init_rules[]; . == $rule) | not));
-def exact_init_rules($command):
-  if $command == "" then [] else
-    ["Bash(\($command))", "Bash(\($command) --refresh)", "Bash(\($command) --update)"]
-  end;
+def init_variants: ["", " --refresh", " --update"];
+def exact_init_rules($command; $variants):
+  if $command == "" then [] else [$variants[] | "Bash(\($command)\(.))"] end;
+def init_rule_parts:
+  if type == "string" then
+    capture("^Bash\\((?<command>.+?)(?<variant> --refresh| --update)?\\)$") // null
+  else null end;
+# Match only versions in the same Claude Code Spex cache. Other exact paths
+# may be user approvals for a separate checkout or install.
+def spex_cache_family:
+  ltrimstr("\u0027") | rtrimstr("\u0027")
+  | capture("^(?<family>.*[/]plugins[/]cache[/][^/]+[/]spex[/])[A-Za-z0-9][A-Za-z0-9._+-]*[/]scripts[/]spex-init\\.sh$").family // "";
+def obsolete_init_variants($current_command; $current_family):
+  . as $rule
+  | init_rule_parts as $parts
+  | if any(obsolete_init_rules[]; . == $rule) then
+      if $parts.command | endswith("*") then init_variants
+      else [($parts.variant // "")] end
+    elif $parts != null and $current_family != "" and $parts.command != $current_command
+         and ($parts.command | spex_cache_family) == $current_family then
+      [($parts.variant // "")]
+    else [] end;
+def init_approval_migration($current_command):
+  ($current_command | spex_cache_family) as $current_family
+  | reduce .[] as $rule ({list: [], removed: 0, variants: []};
+      ($rule | obsolete_init_variants($current_command; $current_family)) as $variants
+      | if ($variants | length) == 0 then .list += [$rule]
+        else .removed += 1 | .variants += $variants end);
 def append_missing($rules):
   reduce $rules[] as $rule (. ; if any(.[]; . == $rule) then . else . + [$rule] end);
 def mig:
@@ -282,14 +306,14 @@ elif (.permissions | type) != "object" then {status: "skip"}
 elif (.permissions.allow | type) != "array" then {status: "skip"}
 else
   (.permissions.allow | mig) as $m
-  | (if $personal then ($m.list | without_obsolete_init) else $m.list end) as $clean
-  | (($m.list | length) - ($clean | length)) as $removed
-  | if $removed == 0 and ($m.pairs | length) == 0 then {status: "unchanged"}
+  | (if $personal then ($m.list | init_approval_migration($init_command))
+     else {list: $m.list, removed: 0, variants: []} end) as $init
+  | if $init.removed == 0 and ($m.pairs | length) == 0 then {status: "unchanged"}
     else
-      (if $removed > 0 and .permissions.defaultMode != "bypassPermissions" and ($clean | index("Bash")) == null
-       then $clean | append_missing(exact_init_rules($init_command))
-       else $clean end) as $rules
-      | {status: "migrated", pairs: ($m.pairs | join(", ")), removed: $removed,
+      (if $init.removed > 0 and .permissions.defaultMode != "bypassPermissions" and ($init.list | index("Bash")) == null
+       then $init.list | append_missing(exact_init_rules($init_command; $init.variants))
+       else $init.list end) as $rules
+      | {status: "migrated", pairs: ($m.pairs | join(", ")), removed: $init.removed,
          doc: (.permissions.allow = $rules)}
     end
 end
@@ -385,7 +409,8 @@ migrate_file() {
     _personal=true
     # Refresh can replace old Standard rules only in a verified personal file.
     if [ -n "$INIT_COMMAND" ] &&
-       jq -e "$JQ_DEFS"'.permissions.allow | arrays | . != without_obsolete_init' "$_file" >/dev/null 2>&1 &&
+       jq -e --arg init_command "$INIT_COMMAND" \
+         "$JQ_DEFS"'.permissions.allow | arrays | init_approval_migration($init_command).removed > 0' "$_file" >/dev/null 2>&1 &&
        apply_target_is_personal "$_file"; then
       _init_command=$INIT_COMMAND
     fi
@@ -475,15 +500,15 @@ elif ((.permissions // {}) | has("allow")) and ((.permissions.allow | type) != "
 else
   (.permissions.allow // []) as $orig
   | ($orig | mig) as $before
-  | ($orig | append_missing($rules + exact_init_rules($init_command)) | mig) as $after
-  | ($after.list | without_obsolete_init) as $clean
+  | ($orig | append_missing($rules + exact_init_rules($init_command; init_variants)) | mig) as $after
+  | ($after.list | init_approval_migration($init_command).list) as $clean
   | ([$clean[] | . as $e | select(($before.list | any(.[]; . == $e)) | not)] | length) as $n
   | ((if $mode == "" then . else .permissions.defaultMode = $mode end) | .permissions.allow = $clean) as $doc
   | {
       status: (if $doc == . then "unchanged" else "changed" end),
       mode_set: ($mode != "" and ((.permissions // {}).defaultMode != $mode)),
       n: $n,
-      removed: (($before.list | length) - ($before.list | without_obsolete_init | length)),
+      removed: ($before.list | init_approval_migration($init_command).removed),
       pairs: ($after.pairs | join(", ")),
       doc: $doc
     }
