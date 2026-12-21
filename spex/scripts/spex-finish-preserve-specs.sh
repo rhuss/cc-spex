@@ -93,11 +93,20 @@ check_spec_copy() {
   "$PYTHON" "$SCRIPT_DIR/spex-finish-retry.py" "$1" "$DEST" "$RETRY_JOURNAL" "$MAIN"
 }
 
-# Record the pre-copy state before staging and recheck against the staged bytes.
-check_spec_copy "$SRC" || exit 1
+# Record the pre-copy state. A completed handoff needs no writes or staging.
+copy_status=$(check_spec_copy "$SRC") || exit 1
+if [ "$copy_status" = UP_TO_DATE ]; then
+  echo "PRESERVED $FEATURE_DIR"
+  exit 0
+fi
+
+# A real copy still rechecks the destination after the source reads finish.
+check_staged_copy() {
+  check_spec_copy "$1" >/dev/null
+}
 
 . "$SCRIPT_DIR/spex-copy-tree.sh"
-if spex_copy_tree preserve "$SRC" "$DEST" check_spec_copy; then
+if spex_copy_tree preserve "$SRC" "$DEST" check_staged_copy; then
   echo "PRESERVED $FEATURE_DIR"
   exit 0
 fi

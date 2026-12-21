@@ -145,6 +145,40 @@ assert_contains "prints PRESERVE_SKIPPED detach-off" "PRESERVE_SKIPPED reason=de
 assert_eq "nothing copied" "no" "$([ -e "$MAIN/specs/foo" ] && echo yes || echo no)"
 cleanup
 
+echo "=== Test: an up-to-date retry leaves a read-only destination alone ==="
+setup
+mkdir -p "$WT/specs/foo" "$MAIN/specs/foo" "$TEST_ROOT/no-copy"
+echo "up-to-date plan" > "$WT/specs/foo/plan.md"
+OUT=$(DETACH_RC=0 "$PRESERVE" "$WT" "$MAIN" specs/foo)
+assert_contains "first copy establishes the retry journal" "PRESERVED specs/foo" "$OUT"
+
+main_plan="$MAIN/specs/foo/plan.md"
+if [ -e "$MAIN/specs/foo/Plan.md" ]; then
+  # Force the alternate spelling even on filesystems that ignore case.
+  mv "$main_plan" "$MAIN/specs/foo/rename-stage"
+  main_plan="$MAIN/specs/foo/Plan.md"
+  mv "$MAIN/specs/foo/rename-stage" "$main_plan"
+fi
+chmod a-w "$main_plan" "$MAIN/specs/foo"
+
+# Git Bash may allow directory writes despite chmod. Reject any attempt to
+# stage or copy files on either platform to verify this is a true no-op.
+for copier in cp rsync; do
+  cat > "$TEST_ROOT/no-copy/$copier" <<'EOF'
+#!/bin/sh
+echo "unexpected copy of an up-to-date spec" >&2
+exit 1
+EOF
+  chmod +x "$TEST_ROOT/no-copy/$copier"
+done
+EXIT=0
+OUT=$(PATH="$TEST_ROOT/no-copy:$PATH" DETACH_RC=0 "$PRESERVE" "$WT" "$MAIN" specs/foo 2>&1) || EXIT=$?
+chmod u+w "$MAIN/specs/foo" "$main_plan"
+assert_eq "read-only retry succeeds" "0" "$EXIT"
+assert_contains "up-to-date retry reports success" "PRESERVED specs/foo" "$OUT"
+assert_eq "up-to-date spec stays intact" "up-to-date plan" "$(cat "$main_plan")"
+cleanup
+
 echo "=== Test: a retry detects a main edit made while staging ==="
 setup
 mkdir -p "$WT/specs/foo" "$MAIN/specs/foo/spec.md" "$TEST_ROOT/edit-during-copy"
