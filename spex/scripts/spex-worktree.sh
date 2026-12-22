@@ -887,7 +887,7 @@ finalize_from_main() {
     # then ran in the main checkout (for example after a working-directory
     # reset). The worktree is detached (the branch is checked out here) and
     # holds only copied configuration and state. When it is otherwise clean,
-    # hand the state back, remove it, and move the branch with adopt.
+    # adopt_impl hands the state back, removes it, and moves the branch.
     if ! prepared_worktree_unused "$own_path" "$root"; then
       echo "WORKTREE_SKIPPED reason=prepared-worktree-exists"
       echo "WARNING: $action ran in the main checkout on '$branch', and the worktree prepared for it at $own_path has changes. Nothing was changed."
@@ -903,8 +903,7 @@ finalize_from_main() {
       # only copy, so stop.
       if jq -e --arg b "$branch" '.mode == "flow" and ((.feature_branch // "") == "" or .feature_branch == $b)' \
            "$root/$STATE_REL" >/dev/null 2>&1; then
-        mv -f "$root/$STATE_REL" "$root/$STATE_REL.bak-$(printf '%s' "$branch" | tr '/' '_')" ||
-          die "could not back up $STATE_REL in the main checkout"
+        : # replace_prepared_worktree backs it up
       else
         echo "WORKTREE_SKIPPED reason=prepared-worktree-exists"
         echo "WARNING: $action ran in the main checkout on '$branch'. The worktree prepared for it at $own_path holds this run's $STATE_REL, and the main checkout has a different one. Nothing was changed."
@@ -912,12 +911,7 @@ finalize_from_main() {
         return 0
       fi
     fi
-    if [ -f "$own_path/$STATE_REL" ]; then
-      mkdir -p "$root/.specify"
-      cp -p "$own_path/$STATE_REL" "$root/$STATE_REL" || die "could not copy $STATE_REL back from $own_path"
-    fi
-    git worktree remove --force "$own_path" >&2 || die "could not remove the unused prepared worktree $own_path"
-    ADOPT_ANY_NAME=yes # the marker named this branch, whatever it looks like
+    ADOPT_REPLACES="$own_path"
     ADOPT_NOTE="NOTICE: speckit.git.feature ran in the main checkout instead of the prepared worktree; the unused worktree was removed and '$branch' was moved into a new one."
     adopt_impl "$status_word"
     return 0
@@ -1120,13 +1114,50 @@ cmd_repair() {
 # Legacy move of a feature branch checked out in the main checkout into a
 # new worktree. Commits only the feature's spec directory before switching
 # the main checkout back to the default branch.
-ADOPT_ANY_NAME="" # set by finalize_from_main for an exact branch name
+#
+# ADOPT_REPLACES: set by finalize_from_main to the unused worktree that was
+# prepared for this branch, whatever the branch name looks like. It is removed
+# only after everything that can fail for a reason in the project (a commit
+# hook, a conflict) went well: its marker is what makes a retry possible.
+ADOPT_REPLACES=""
+
+# replace_prepared_worktree <root> <branch>: hand the state of the unused
+# worktree back to the main checkout and remove the worktree. Prints an error
+# and returns 1 on failure.
+replace_prepared_worktree() {
+  local root="$1" branch="$2" own="$ADOPT_REPLACES" backup=""
+  if [ -f "$own/$STATE_REL" ]; then
+    mkdir -p "$root/.specify"
+    if [ -f "$root/$STATE_REL" ]; then
+      backup="$root/$STATE_REL.bak-$(printf '%s' "$branch" | tr '/' '_')"
+      if ! mv -f "$root/$STATE_REL" "$backup"; then
+        echo "ERROR: could not back up $STATE_REL in the main checkout" >&2
+        return 1
+      fi
+    fi
+    if ! cp -p "$own/$STATE_REL" "$root/$STATE_REL"; then
+      rm -f "$root/$STATE_REL"
+      [ -z "$backup" ] || mv -f "$backup" "$root/$STATE_REL"
+      echo "ERROR: could not copy $STATE_REL back from $own" >&2
+      return 1
+    fi
+  fi
+  if ! git worktree remove --force "$own" >&2; then
+    if [ -f "$own/$STATE_REL" ]; then # its copy is still the original
+      rm -f "$root/$STATE_REL"
+      [ -z "$backup" ] || mv -f "$backup" "$root/$STATE_REL"
+    fi
+    echo "ERROR: could not remove the unused prepared worktree $own" >&2
+    return 1
+  fi
+}
+
 adopt_impl() {
   local status_word="$1" root branch default path
   root=$(current_root) || die "not inside a git working tree"
   branch=$(current_branch)
 
-  if [ -z "${ADOPT_ANY_NAME:-}" ] && ! is_feature_branch "$branch"; then
+  if [ -z "$ADOPT_REPLACES" ] && ! is_feature_branch "$branch"; then
     echo "WORKTREE_SKIPPED reason=not-on-a-feature-branch"
     return 0
   fi
@@ -1139,7 +1170,7 @@ adopt_impl() {
 
   default=$(resolve_default_branch) || { default_branch_error; exit 1; }
   path=$(compute_worktree_path "$branch") || exit 1
-  if [ -e "$path" ]; then
+  if [ -e "$path" ] && ! [ "$path" -ef "$ADOPT_REPLACES" ]; then
     echo "ERROR: target path already exists: $path" >&2
     echo "Remove it manually or choose a different base_path in $WORKTREE_CONFIG_REL" >&2
     exit 1
@@ -1165,9 +1196,12 @@ Assisted-By: 🤖 Claude Code" -- "$spec_dir") || die "committing $spec_dir to $
     fi
   fi
 
-  # Capture the flow state (gitignored) before switching branches.
+  # Capture the flow state (gitignored) before switching branches. The state
+  # of the worktree that is replaced is the original and wins.
   local state_content=""
-  if [ -f "$root/$STATE_REL" ]; then
+  if [ -n "$ADOPT_REPLACES" ] && [ -f "$ADOPT_REPLACES/$STATE_REL" ]; then
+    state_content=$(cat "$ADOPT_REPLACES/$STATE_REL")
+  elif [ -f "$root/$STATE_REL" ]; then
     state_content=$(cat "$root/$STATE_REL")
   fi
 
@@ -1190,6 +1224,11 @@ Assisted-By: 🤖 Claude Code" -- "$spec_dir") || die "committing $spec_dir to $
   if ! git checkout -q "$default" >&2; then
     echo "ERROR: could not switch the main checkout back to $default" >&2
     echo "The repository remains on branch $branch. Resolve the conflict and retry." >&2
+    exit 1
+  fi
+
+  if [ -n "$ADOPT_REPLACES" ] && ! replace_prepared_worktree "$root" "$branch"; then
+    git checkout -q "$branch" >&2 || echo "The main checkout is on $default now." >&2
     exit 1
   fi
 

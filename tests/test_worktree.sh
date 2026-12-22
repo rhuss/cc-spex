@@ -1386,6 +1386,40 @@ run_wt "$REPO" adopt
 assert_moved 058-topic WORKTREE_CREATED
 
 for action in finalize adopt; do
+  WORD=WORKTREE_ADOPTED
+  [ "$action" = finalize ] || WORD=WORKTREE_CREATED
+
+  echo "Test: $action can be repeated after a commit hook refused the spec"
+  misplaced_exact my-topic
+  # The flow-state hooks wrote a second state in the main checkout
+  echo '{"mode": "flow", "feature_branch": "my-topic"}' > "$REPO/.specify/.spex-state"
+  mkdir -p "$REPO/.git/hooks"
+  printf '#!/bin/sh\nexit 1\n' > "$REPO/.git/hooks/pre-commit"
+  chmod +x "$REPO/.git/hooks/pre-commit"
+  run_wt "$REPO" "$action"
+  assert_eq "exit code" "1" "$RC"
+  assert_contains "says what failed" "ERROR: committing specs/my-topic to my-topic failed" "$OUT"
+  assert_eq "main stays on the branch" "my-topic" "$(main_head)"
+  assert_eq "the state of the main checkout is unchanged" "flow" "$(jq -r .mode "$REPO/.specify/.spex-state")"
+  assert_file "the prepared worktree keeps the state" "$WT/.specify/.spex-state"
+  rm "$REPO/.git/hooks/pre-commit"
+  run_wt "$REPO" "$action"
+  assert_moved my-topic "$WORD"
+  assert_eq "the second state is kept as a backup" "flow" "$(jq -r .mode "$REPO/.specify/.spex-state.bak-my-topic")"
+
+  echo "Test: $action can be repeated after a conflict with the default branch"
+  misplaced_exact my-topic
+  echo "from the branch" > "$REPO/README.md"
+  git -C "$REPO" commit -qam "change README"
+  echo "not committed" > "$REPO/README.md"
+  run_wt "$REPO" "$action"
+  assert_eq "exit code" "1" "$RC"
+  assert_contains "says how to go on" "Resolve the conflict and retry" "$OUT"
+  assert_file "the prepared worktree is still there" "$WT/.specify/.spex-state"
+  git -C "$REPO" checkout -q -- README.md
+  run_wt "$REPO" "$action"
+  assert_moved my-topic "$WORD"
+
   echo "Test: $action changes nothing when the prepared worktree has changes"
   misplaced_exact my-topic
   echo "work" > "$WT/work.txt"
@@ -1414,6 +1448,22 @@ for action in finalize adopt; do
   assert_eq "main status unchanged" "$STATUS_BEFORE" "$(main_status)"
   assert_file "the prepared worktree is still there" "$WT"
 done
+
+echo "Test: two worktrees prepared for the same exact name: the first marker decides"
+make_repo
+run_wt "$REPO" prepare --short-name topic --branch my-topic
+WT=$(status_field path)
+git -C "$REPO" worktree move "$WT" "$(dirname "$WT")/zz-topic"
+run_wt "$REPO" prepare --short-name topic --branch my-topic
+WT=$(status_field path)
+SECOND="$(dirname "$WT")/zz-topic"
+assert_eq "precondition: git lists $WT first" "$WT" \
+  "$(git -C "$REPO" worktree list --porcelain | sed -n 's/^worktree //p' | sed -n 2p)"
+git -C "$REPO" checkout -q -b my-topic
+mkdir -p "$REPO/specs/my-topic"; echo "# topic" > "$REPO/specs/my-topic/spec.md"
+run_wt "$REPO" finalize
+assert_eq "status line" "WORKTREE_ADOPTED path=$WT branch=my-topic" "$(status_line)"
+assert_file "the second one is still there" "$SECOND/.git"
 
 echo "Test: prepare does not copy the nested implementation marker (spec 063 FR-019)"
 make_repo
