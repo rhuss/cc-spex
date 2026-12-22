@@ -768,16 +768,19 @@ All `/speckit-*` commands remain unchanged.
 
 ```bash
 make validate          # Validate plugin and marketplace schemas
+make test              # Run every safe suite, one at a time (JOBS=4 runs four at once)
 make test-codex-project  # Test Codex guidance, security profiles, and linked worktrees
 make test-codex-plugin   # Test the bundled Codex plugin and $cc-spex-init bootstrap
 make test-apply-extensions  # Test exact extension selection
 make test-multi-harness  # Test Codex and Claude Code side by side in one project
 make test-install      # Integration test: install from local marketplace
 make test-install-remote  # Integration test: install from GitHub marketplace
-make release           # Full release: validate, update marketplace.json, tag, push, bump to dev, reinstall
+make release           # Full release: validate, test, update marketplace.json, tag, push, bump to dev, reinstall
 ```
 
-The release process is fully automated via `make release`:
+`make test` finds every `tests/test_*.sh` and `tests/test_*.py` by name, so a new suite needs no other change. It leaves out `test_marketplace_install.sh`, which uninstalls the real plugin (`make test-install` runs it). `tests/run-suites.sh --list` prints the suites, and `tests/run-suites.sh test_verify_record` runs one. The slowest suite can run in parts: `tests/test_workflow_setup.sh --list-parts`.
+
+The release process is fully automated via `make release`, which runs the validation, `make test` and `make test-install` first:
 
 1. Reads the version from `VERSION` (must not be a `-dev` version)
 2. Sets that version in `.claude-plugin/marketplace.json`, `spex/.claude-plugin/plugin.json`, the Codex manifest `spex/.codex-plugin/plugin.json`, `spex/setup.yml`, `spex/bundle.yml` and `spex/VERSION` (the Codex marketplace entry in `.agents/plugins/marketplace.json` has no version field; Codex reads it from the manifest)

@@ -2,6 +2,23 @@
 
 This document provides a comprehensive testing plan to validate that the cc-spex plugin works as intended.
 
+## Automated Suites
+
+Run these first. The rest of this document describes manual tests.
+
+```bash
+make test                               # every safe suite, one at a time (15 to 20 minutes)
+make test JOBS=4                        # four at once
+tests/run-suites.sh --list              # print the suites
+tests/run-suites.sh test_verify_record  # one suite
+tests/test_workflow_setup.sh --list-parts      # parts of the slowest suite
+tests/test_workflow_setup.sh selection detach  # run two of them
+```
+
+The command prints one line per suite, the output of each failed suite, and the names of the failed ones at the end. It fails when any suite fails. New files that match `tests/test_*.sh` or `tests/test_*.py` are included automatically.
+
+`tests/test_marketplace_install.sh` is never part of it, because it uninstalls the cc-spex plugin that you use. `make test-install` runs it.
+
 ## Prerequisites
 
 - [ ] Claude Code installed and working

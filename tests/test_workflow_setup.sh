@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+# Usage: tests/test_workflow_setup.sh [--list-parts | part ...]
+#
+# Runs the setup workflow with the real specify CLI, which makes this the slowest
+# suite. Without arguments all parts run in order. Each part is a function
+# below, creates its own projects and can run alone.
 set -euo pipefail
 
 # Isolate git from the developer's global configuration: a global excludes
@@ -8,72 +13,25 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.excludesFile GIT_CONFIG_VALUE_0=/dev/null
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
-TEST_REPO="$(mktemp -d "${TMPDIR:-/tmp}/spex-workflow-setup.XXXXXX")"
-LEGACY_REPO="$(mktemp -d "${TMPDIR:-/tmp}/spex-workflow-legacy.XXXXXX")"
-CODEX_REPO="$(mktemp -d "${TMPDIR:-/tmp}/spex-workflow-codex.XXXXXX")"
-trap 'rm -rf -- "$TEST_REPO" "$LEGACY_REPO" "$CODEX_REPO"' EXIT
-git -C "$TEST_REPO" init -q
-git -C "$LEGACY_REPO" init -q
-git -C "$CODEX_REPO" init -q
 
-run_setup() {
-  (
-    cd "$TEST_REPO"
-    SPEX_SOURCE="$REPO_ROOT/spex" specify workflow run "$REPO_ROOT/spex/setup.yml" --json "$@"
-  )
-}
+PARTS="basics temporary-source selection detach detach-failures git-refusal failed-extension no-executable-bits permissions codex-bootstrap failure-report"
+for part in "$@"; do
+  case "$part" in
+    --list-parts) printf '%s\n' $PARTS; exit 0 ;;
+  esac
+  case " $PARTS " in
+    *" $part "*) ;;
+    *) echo "ERROR: unknown part '$part'. Parts: $PARTS" >&2; exit 2 ;;
+  esac
+done
 
-initial="$(run_setup \
-  -i integration=claude \
-  -i extensions=spex-gates,spex-worktrees \
-  -i security=autonomous)"
-jq -e '.status == "completed"' <<<"$initial" >/dev/null
-
-profile="$TEST_REPO/.specify/spex.json"
-jq -e '
-  .schema_version == 1 and .harness == "claude" and
-  .security == "autonomous" and
-  .extensions == ["spex", "spex-gates", "spex-worktrees"]
-' "$profile" >/dev/null
-before="$(shasum -a 256 "$profile" | awk '{print $1}')"
-
-refresh="$(run_setup)"
-jq -e '.status == "completed"' <<<"$refresh" >/dev/null
-after="$(shasum -a 256 "$profile" | awk '{print $1}')"
-[[ "$before" == "$after" ]]
-
-legacy="$({
-  cd "$LEGACY_REPO"
-  SPEX_SOURCE="$REPO_ROOT/spex" specify workflow run "$REPO_ROOT/spex/setup.yml" --json \
-    -i integration=claude -i extensions=recommended -i permissions=standard
-})"
-jq -e '.status == "completed"' <<<"$legacy" >/dev/null
-jq -e '.security == "autonomous"' "$LEGACY_REPO/.specify/spex.json" >/dev/null
-
-mkdir -p "$CODEX_REPO/.codex"
-printf '%s\n' 'approval_policy = "on-request"' > "$CODEX_REPO/.codex/config.toml"
-codex_refusal="$({
-  cd "$CODEX_REPO"
-  SPEX_SOURCE="$REPO_ROOT/spex" specify workflow run "$REPO_ROOT/spex/setup.yml" --json \
-    -i integration=codex -i extensions=recommended -i security=yolo
-} || true)"
-jq -e '.status == "failed" and .current_step_id == "codex-project"' \
-  <<<"$codex_refusal" >/dev/null
-
-if find "$TEST_REPO" "$CODEX_REPO" -maxdepth 2 -type d -name '*materializ*' | grep -q .; then
-  echo "FAIL: workflow setup created a staged distribution" >&2
-  exit 1
-fi
-
-echo "PASS: workflow setup persists intent, migrates legacy permissions, propagates Codex refusal, and refreshes without materialization"
-
-# --- Helpers for the cases below -------------------------------------------
+# --- Helpers for all parts --------------------------------------------------
 
 SCRATCH_RAW="$(mktemp -d "${TMPDIR:-/tmp}/spex-workflow-cases.XXXXXX")" || exit 1
 SCRATCH="$(cd "$SCRATCH_RAW" && pwd -P)" || exit 1
 [ -n "$SCRATCH" ] && [ -d "$SCRATCH" ] && [ "$SCRATCH" != "$(pwd -P)" ] || { echo "cannot create a temporary directory" >&2; exit 1; }
 TMP_COPY=""
-trap 'rm -rf -- "$TEST_REPO" "$LEGACY_REPO" "$CODEX_REPO" "$SCRATCH" ${TMP_COPY:+"$TMP_COPY"}' EXIT
+trap 'rm -rf -- "$SCRATCH" ${TMP_COPY:+"$TMP_COPY"}' EXIT
 ALL_SPEX_EXTENSIONS="spex spex-gates spex-worktrees spex-deep-review spex-teams spex-collab spex-detach"
 OPTIONAL_SPEX_EXTENSIONS="spex-gates spex-worktrees spex-deep-review spex-teams spex-collab spex-detach"
 
@@ -133,6 +91,95 @@ assert_enabled() {
     fail "$desc: declaration '$(declared_optional "$project")' differs from enabled '$actual'"
 }
 
+SRC="$REPO_ROOT/spex"
+RECOMMENDED_SET="spex-gates,spex-worktrees,spex-deep-review"
+ALL_SET="spex-gates,spex-worktrees,spex-deep-review,spex-teams,spex-collab"
+
+# run_case <desc> <project> [-i k=v ...]: runs setup and stores the run's
+# output in RUN_OUTPUT: stdout, stderr, and the step messages that the
+# workflow engine keeps in the run state (printed by spex-setup-report.sh,
+# which is how the bootstrap and spex-init.sh surface them).
+run_case() {
+  local desc="$1" project="$2" out run_id report
+  shift 2
+  out="$(setup_in "$project" "$SRC" "$@")" || fail "$desc: setup failed: $(cat "$project.log")"
+  assert_completed "$desc" "$out"
+  run_id="$(jq -r '.run_id' <<<"$out")"
+  report="$(cd "$project" && sh "$SRC/scripts/spex-setup-report.sh" "$run_id" 2>&1)"
+  for leftover in .specify/extensions/.registry.before .specify/.spex-extensions-reply .specify/.spex-security-reply; do
+    [ ! -e "$project/$leftover" ] || fail "$desc: $leftover left behind"
+  done
+  RUN_OUTPUT="$out
+$(cat "$project.log")
+$report"
+}
+
+profile_hash() {
+  shasum -a 256 "$1/.specify/spex.json" | awk '{print $1}'
+}
+
+REAL_SPECIFY="$(command -v specify)"
+
+# ===== Part: basics =====
+part_basics() {
+TEST_REPO="$(new_project basics)"
+LEGACY_REPO="$(new_project basics-legacy)"
+CODEX_REPO="$(new_project basics-codex)"
+
+run_setup() {
+  (
+    cd "$TEST_REPO"
+    SPEX_SOURCE="$REPO_ROOT/spex" specify workflow run "$REPO_ROOT/spex/setup.yml" --json "$@"
+  )
+}
+
+initial="$(run_setup \
+  -i integration=claude \
+  -i extensions=spex-gates,spex-worktrees \
+  -i security=autonomous)"
+jq -e '.status == "completed"' <<<"$initial" >/dev/null
+
+profile="$TEST_REPO/.specify/spex.json"
+jq -e '
+  .schema_version == 1 and .harness == "claude" and
+  .security == "autonomous" and
+  .extensions == ["spex", "spex-gates", "spex-worktrees"]
+' "$profile" >/dev/null
+before="$(shasum -a 256 "$profile" | awk '{print $1}')"
+
+refresh="$(run_setup)"
+jq -e '.status == "completed"' <<<"$refresh" >/dev/null
+after="$(shasum -a 256 "$profile" | awk '{print $1}')"
+[[ "$before" == "$after" ]]
+
+legacy="$({
+  cd "$LEGACY_REPO"
+  SPEX_SOURCE="$REPO_ROOT/spex" specify workflow run "$REPO_ROOT/spex/setup.yml" --json \
+    -i integration=claude -i extensions=recommended -i permissions=standard
+})"
+jq -e '.status == "completed"' <<<"$legacy" >/dev/null
+jq -e '.security == "autonomous"' "$LEGACY_REPO/.specify/spex.json" >/dev/null
+
+mkdir -p "$CODEX_REPO/.codex"
+printf '%s\n' 'approval_policy = "on-request"' > "$CODEX_REPO/.codex/config.toml"
+codex_refusal="$({
+  cd "$CODEX_REPO"
+  SPEX_SOURCE="$REPO_ROOT/spex" specify workflow run "$REPO_ROOT/spex/setup.yml" --json \
+    -i integration=codex -i extensions=recommended -i security=yolo
+} || true)"
+jq -e '.status == "failed" and .current_step_id == "codex-project"' \
+  <<<"$codex_refusal" >/dev/null
+
+if find "$TEST_REPO" "$CODEX_REPO" -maxdepth 2 -type d -name '*materializ*' | grep -q .; then
+  echo "FAIL: workflow setup created a staged distribution" >&2
+  exit 1
+fi
+
+echo "PASS: workflow setup persists intent, migrates legacy permissions, propagates Codex refusal, and refreshes without materialization"
+}
+
+# ===== Part: temporary-source =====
+part_temporary_source() {
 # --- US2: setup from a temporary source (FR-001, FR-002) --------------------
 
 # tmp_source_case <label> <TMPDIR value>
@@ -175,36 +222,10 @@ tmp_source_case() {
 
 tmp_source_case "tmp" "/tmp"
 tmp_source_case "macos-tmpdir" "$SCRATCH/var/folders/xx/T/"
-
-# --- US3: the selection is exactly what ends up enabled (FR-003 to FR-005) --
-
-SRC="$REPO_ROOT/spex"
-RECOMMENDED_SET="spex-gates,spex-worktrees,spex-deep-review"
-ALL_SET="spex-gates,spex-worktrees,spex-deep-review,spex-teams,spex-collab"
-
-# run_case <desc> <project> [-i k=v ...]: runs setup and stores the run's
-# output in RUN_OUTPUT: stdout, stderr, and the step messages that the
-# workflow engine keeps in the run state (printed by spex-setup-report.sh,
-# which is how the bootstrap and spex-init.sh surface them).
-run_case() {
-  local desc="$1" project="$2" out run_id report
-  shift 2
-  out="$(setup_in "$project" "$SRC" "$@")" || fail "$desc: setup failed: $(cat "$project.log")"
-  assert_completed "$desc" "$out"
-  run_id="$(jq -r '.run_id' <<<"$out")"
-  report="$(cd "$project" && sh "$SRC/scripts/spex-setup-report.sh" "$run_id" 2>&1)"
-  for leftover in .specify/extensions/.registry.before .specify/.spex-extensions-reply .specify/.spex-security-reply; do
-    [ ! -e "$project/$leftover" ] || fail "$desc: $leftover left behind"
-  done
-  RUN_OUTPUT="$out
-$(cat "$project.log")
-$report"
 }
 
-profile_hash() {
-  shasum -a 256 "$1/.specify/spex.json" | awk '{print $1}'
-}
-
+# ===== Part: selection =====
+part_selection() {
 # recommended, then a refresh without input
 rec="$(new_project select-recommended)"
 run_case "recommended" "$rec" -i integration=claude -i extensions=recommended -i security=safe
@@ -275,7 +296,10 @@ assert_enabled "gates and worktrees" "$wt" "spex-gates,spex-worktrees"
 jq -e '.extensions.git.enabled == true' "$wt/.specify/extensions/.registry" >/dev/null ||
   fail "gates and worktrees: the git extension was not enabled for spex-worktrees"
 echo "PASS: selecting spex-worktrees last still enables the git extension"
+}
 
+# ===== Part: detach =====
+part_detach() {
 # --- spex-detach: stealth mode written, verified, kept and repaired ---------
 
 det="$(new_project select-detach)"
@@ -345,7 +369,10 @@ for probe in .specify/spex.json .specify/memory/constitution.md specs/x.md; do
     fail "detach glob refresh: stealth mode reported active, but git does not ignore $probe: $(cat "$glob_exclude")"
 done
 echo "PASS: with a glob entry, an active stealth-mode report matches the final exclude rules"
+}
 
+# ===== Part: detach-failures =====
+part_detach_failures() {
 # --- spex-detach config preservation under failures (FR-009, R11, R13) ------
 #
 # Failure injection: a read-only .specify/ would also break the workflow
@@ -377,7 +404,6 @@ printf '%s' "$save_report" | grep -qF "ERROR: cannot save .specify/extensions/sp
 [ ! -e "$fails_saved" ] || fail "detach save failure: a saved copy was written"
 echo "PASS: a failed config save stops the workflow at save-detach-config, names the file and changes nothing"
 
-REAL_SPECIFY="$(command -v specify)"
 FAIL_BIN="$SCRATCH/detach-fail-bin"
 mkdir -p "$FAIL_BIN"
 cat > "$FAIL_BIN/specify" <<STUB
@@ -440,9 +466,11 @@ jq -e '.extensions["spex-detach"].enabled == false' "$fails_registry" >/dev/null
   fail "detach restore failure (disabled): the failed run switched spex-detach on"
 [ "$(fails_hash "$fails_saved")" = "$user_hash" ] || fail "detach restore failure (disabled): the saved copy is not the user config"
 echo "PASS: a failed restore never switches a disabled spex-detach on and keeps the saved config"
+}
 
+# ===== Part: git-refusal =====
+part_git_refusal() {
 # Without an obtainable git extension, setup stops with the FR-019 guidance.
-REAL_SPECIFY="$(command -v specify)"
 NOGIT_BIN="$SCRATCH/nogit-bin"
 mkdir -p "$NOGIT_BIN"
 cat > "$NOGIT_BIN/specify" <<STUB
@@ -503,7 +531,10 @@ run_case "after the refusal" "$refused"
 cmp -s "$SRC/extensions/spex-detach/config-template.yml" "$refused_config" ||
   fail "after the refusal: the configuration that the user reset to the template was replaced"
 echo "PASS: a refusal in an existing project changes no extension, no declaration and no detach configuration"
+}
 
+# ===== Part: failed-extension =====
+part_failed_extension() {
 # --- Spec 063 FR-026: a failed extension on the default init path ------------
 #
 # spex-init.sh without flags runs this workflow, which stops at the extension
@@ -559,7 +590,10 @@ assert_init_failed "failed first setup" "spex-teams add failed in this test"
   fail "failed first setup: '$(enabled_optional "$first")' stayed enabled"
 [ ! -e "$first/.specify/spex.json" ] || fail "failed first setup: a declaration was written"
 echo "PASS: a failed first setup leaves no optional extension enabled"
+}
 
+# ===== Part: no-executable-bits =====
+part_no_executable_bits() {
 # --- Spec 063 FR-027: a source whose scripts lost their executable bit -------
 
 NOEXEC_SRC="$SCRATCH/noexec-source"
@@ -577,7 +611,10 @@ done
 noexec_out="$(setup_in "$noexec" "$NOEXEC_SRC")" || fail "no executable bits (refresh): setup failed: $noexec_out"
 assert_completed "no executable bits (refresh)" "$noexec_out"
 echo "PASS: setup completes from a source whose scripts have no executable bit"
+}
 
+# ===== Part: permissions =====
+part_permissions() {
 # --- Spec 061: permission rules (FR-002, FR-004, FR-010) --------------------
 
 LEGACY_RULES_JQ='[.permissions.allow[] | select(. == "Bash(*)" or . == "Read(*)" or . == "Edit(*)" or . == "Write(*)")] | length == 0'
@@ -641,7 +678,10 @@ codex_report="$(cd "$codexperm" && sh "$SRC/scripts/spex-setup-report.sh" 2>&1)"
 printf '%s' "$codex_report" | grep -qF "Migrated: .claude/settings.json permissions: Read(*) -> Read" ||
   fail "codex with legacy permissions: the setup report misses the Migrated line: $codex_report"
 echo "PASS: a Codex setup run migrates legacy rules in existing Claude settings"
+}
 
+# ===== Part: codex-bootstrap =====
+part_codex_bootstrap() {
 # --- US1: $cc-spex-init from a bundled plugin copy without network (SC-001) --
 
 PLUGIN_COPY="$SCRATCH/codex-cache/cc-spex/current"
@@ -731,7 +771,10 @@ jq -e '.harness == "codex" and .security == "autonomous"' "$s7/.specify/spex.jso
 grep -qF "security=autonomous (from .specify/spex.json)" "$s7.log" ||
   fail "bootstrap refresh: the stored security level was not named: $(cat "$s7.log")"
 echo "PASS: \$cc-spex-init without arguments keeps the all selection and autonomous security"
+}
 
+# ===== Part: failure-report =====
+part_failure_report() {
 # --- A failed step's stdout error is surfaced, not only its stderr ----------
 #
 # Regression (init-project opacity): `specify init` writes its `Error:` lines
@@ -805,3 +848,11 @@ if printf '%s' "$stdout_fail_report" | grep -qF "filesystem escalation"; then
   fail "perm hint: the sandbox hint leaked onto an unrelated failure"
 fi
 echo "PASS: the sandbox hint is scoped to EPERM failures only"
+}
+
+# --- Run the selected parts, or all of them ----------------------------------
+
+[ $# -gt 0 ] || set -- $PARTS
+for part in "$@"; do
+  "part_${part//-/_}"
+done
