@@ -250,6 +250,11 @@ else
   assert_eq "exit code 1" "1" "$RC"
   assert_contains "names the saved copy" "your configuration is kept in .specify/.spex-detach-config.saved.yml" "$OUT"
   assert_eq "spex-detach left disabled" "false" "$(registry_enabled spex-detach)"
+  for ext in spex-worktrees spex-teams spex-collab; do
+    assert_eq "$ext is outside the selection and stays disabled" "false" "$(registry_enabled "$ext")"
+  done
+  assert_eq "the declaration still names spex-detach" "true" "$(jq '.extensions | index("spex-detach") != null' "$PROJ/.specify/spex.json")"
+  assert_not_contains "no RESTART_REQUIRED" "RESTART_REQUIRED" "$OUT"
   assert_eq "saved copy holds the user config" "$BEFORE" "$(shasum "$PROJ/.specify/.spex-detach-config.saved.yml" | cut -d' ' -f1)"
 fi
 

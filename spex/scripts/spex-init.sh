@@ -562,7 +562,7 @@ install_extensions() {
   local detach_before
   detach_before=$(jq -r '.extensions["spex-detach"].enabled // "absent"' "$registry" 2>/dev/null || echo absent)
 
-  local installed=0 failed="" rc=0
+  local installed=0 failed="" rc=0 detach_restored=true
   for ext_id in "${install_order[@]}"; do
     local ext_path="$extensions_dir/$ext_id"
     [ -f "$ext_path/extension.yml" ] || continue
@@ -575,15 +575,10 @@ install_extensions() {
       # Put the configuration saved by save_detach_config back over the
       # template (no saved copy: the template stays).
       if [ "$ext_id" = "spex-detach" ] && ! detach_config restore; then
-        # Re-adding registered it as enabled. Leave it as it was before this
-        # run: never switch stealth mode on after a failed run, and never
-        # switch it off either (a disabled spex-detach that the declaration
-        # names would be dropped as a legacy entry by the next refresh).
-        if [ "$detach_before" != "true" ]; then
-          specify extension disable spex-detach >/dev/null 2>&1 || true
-        fi
-        [ -z "$snapshot" ] || rm -f "$snapshot"
-        return 1
+        # The error is shown. The selection is still applied below, so the
+        # other extensions do not stay enabled by accident.
+        detach_restored=false
+        rc=1
       fi
     else
       echo "WARNING: Failed to install extension '$ext_id'" >&2
@@ -607,8 +602,11 @@ install_extensions() {
   if [ "$use_declaration" = true ]; then
     # Drop spex-detach from a legacy declaration that listed it while leaving
     # it disabled (FR-023), then apply the declaration exactly.
-    local declared="$selection" name apply_list="" migrated=true
-    if [ -n "$snapshot" ] &&
+    # After a failed restore, spex-detach stays as it was before this run:
+    # never switch stealth mode on, and never take the entry of a disabled
+    # spex-detach for a legacy one.
+    local declared="$selection" name apply_list="" migrated="$detach_restored"
+    if [ "$detach_restored" = true ] && [ -n "$snapshot" ] &&
        ! python3 "$profile_tool" migrate-detach --root "$PWD" --before "$snapshot"; then
       migrated=false
       rc=1
@@ -624,7 +622,7 @@ install_extensions() {
       case " $failed " in
         *" $name "*) [ "$name" = spex ] || continue ;;
       esac
-      # Not migrated: never switch stealth mode on for a legacy entry
+      # Not migrated or not restored: never switch stealth mode on
       [ "$name" != spex-detach ] || [ "$migrated" = true ] || [ "$detach_before" = "true" ] || continue
       apply_list="${apply_list:+$apply_list,}$name"
     done
