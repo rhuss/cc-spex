@@ -143,8 +143,8 @@ One commit per item. After each: `tests/test_multi_harness.sh`.
 
 - [X] T048 Check README and `spex/docs/help.md` against every user-visible change (FR-034) and fix gaps.
 - [X] T049 Update `brainstorm/idea-inbox.md` (FR-035): remove the 26 entries and `id-less-supersede-in-contract-and-converge-guidance`; shorten `preserve-path-containment-guard` to the half that PR #75 covers; shorten `aggregate-test-target-in-ci` to "run the suites in GitHub CI"; add `opencode-gate-script-lookup`. Commit.
-- [ ] T050 Check SC-001: list every inbox name with its requirement, test and commit in `specs/063-idea-inbox-hardening/traceability.md`. Fix gaps.
-- [ ] T051 Walk through `specs/063-idea-inbox-hardening/quickstart.md` sections 1 to 3 in a temporary directory.
+- [X] T050 Check SC-001: list every inbox name with its requirement, test and commit in `specs/063-idea-inbox-hardening/traceability.md`. Fix gaps.
+- [X] T051 Walk through `specs/063-idea-inbox-hardening/quickstart.md` sections 1 to 3 in a temporary directory.
 - [ ] T052 Run `make sync-scripts-check` and `make test` once (JOBS=1), fix what fails with narrow runs, record the result in `specs/063-idea-inbox-hardening/traceability.md`, and commit it.
 - [ ] T053 Add the CHANGELOG entries in `CHANGELOG.md` under Unreleased as the last commit of the implementation (FR-034).
 
