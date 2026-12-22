@@ -11,11 +11,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Repair the spex setup in a manually created worktree.** A worktree created outside spex (for example with plain `git worktree add`) silently lacks the gitignored setup: no spex hooks fire, the status line is missing, and specs resolve from the bundled templates instead of the project's. The context hook now warns on every prompt when the tracked `.specify/spex.json` declares extensions but `.specify/extensions.yml` is missing, and names the fix: `speckit-spex-worktrees manage repair` inside a linked worktree (or the direct script invocation `sh <plugin>/scripts/spex-worktree.sh repair` when the extension command is missing), `/spex:init` in a plain clone. The new `repair` action copies the setup from the main checkout; it never overwrites an existing local setup, never moves state files, never writes the prepared marker, and preserves the worktree's own `.specify/feature.json` ([#74](https://github.com/rhuss/cc-spex/issues/74)).
 
+- **`make test` runs every safe suite.** It finds the suites by name, runs them one at a time (`JOBS=N` runs several at once), lists the failed ones at the end, and is part of `make release`. The suite that uninstalls the real plugin is left out. `tests/test_workflow_setup.sh` can run in parts (`--list-parts`).
+
+- **Finish says which verification it relies on.** When `/speckit-spex-finish` skips the verification because a pass is recorded for the current code, it prints when, at which commit and for which feature that pass was recorded.
+
+### Changed
+
+- **Recorded verifications and walkthroughs count as out of date once.** The code fingerprint now includes the executable bit of each file, and a verification record stores the version of the fingerprint algorithm. Records and walkthrough results from an earlier version are reported as stale, so run `/speckit-spex-gates-verify` again.
+
+- **`$cc-spex-init` uses `./spex` only on request.** A `./spex` directory in the project came before the bundled source, so a cloned repository could bring its own setup code. Init now prints a note instead. To set up from the cc-spex repository itself, set `SPEX_SOURCE=./spex`.
+
+- **Submit explains the state file it leaves behind.** When submit stops after the verification, `.specify/.spex-state` stays for the next run. The message says so and names `/speckit-spex-clear`.
+
 ### Fixed
 
 - **`/spex:init` keeps Codex working in a shared project.** `spex-init.sh` always set up Claude, so a `--refresh` or `--update` in a project declared for Codex removed all `speckit-spex-*` skills from `.agents/skills` and made `claude` the default integration. Init and refresh now honor `harness` in `.specify/spex.json`, keep and refresh every installed harness (Claude Code, Codex, OpenCode), and report them (`Harnesses: codex (default), claude`). `$cc-spex-init` had the same problem the other way round and now keeps the Claude Code skills. Running a refresh again repairs an affected project.
 
 - **`/spex:init --refresh` and `--update` fill in the harness placeholders.** Both skipped the adaptation step, so Claude skills such as `speckit-spex-ship` kept raw markers like `{harness:spawn-worker}`. The new `spex-harnesses.sh` renders and adapts the skills of each harness and is shared by the setup workflow, `spex-init.sh` and the init skill.
+
+- **The status line never runs text from a state file.** Numbers from `.specify/.spex-state` and from a runbook were evaluated by the shell, so a crafted value could run a command on every refresh. Only plain numbers in a sensible range are used now; anything else hides its segment. The status line also no longer starts Python on each refresh.
+
+- **The commit reminder looks at the right checkout.** It follows `git -C <dir> commit` and `cd <dir> && ... git commit` to the checkout that the commit goes to. The hooks no longer run a verification script that the project provides.
+
+- **A refused or failed setup changes nothing silently.** The check for the `git` extension runs before anything is reinstalled, so a refusal keeps the enabled extensions and the stored selection. When a single extension cannot be installed or rendered, `/spex:init` shows the error and fails on every path, and no extension outside the selection stays enabled. Setup also works when its Python scripts lost their executable bit.
+
+- **Walkthrough fixtures do not leak.** A fixture that starts but cannot be recorded is stopped again, or the message has the command that stops it. The runbook location has to be inside the project, and all readers of a runbook agree on what a valid header is.
+
+- **A misplaced branch with an exact name can be repaired.** Finalize and adopt move a branch such as `my-topic` out of the main checkout when a worktree was prepared for that name.
+
+- **Evolve no longer starts a review inside a review.** When a code review leads to an evolve step, the review hooks of the follow-up implementation are skipped with a message. The mark expires after 2 hours, `/speckit-spex-clear` removes it, and ship never finishes with a skipped review. Evolve reads the persistence model with a script, so a mention in prose or in a code block does not count.
+
+- **A failed gate update no longer hides a finished implementation.** Review-code and deep review mark the feature as implemented in any case.
 
 ## [6.4.0] - 2026-12-16
 

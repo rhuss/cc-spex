@@ -146,7 +146,7 @@ One commit per item. After each: `tests/test_multi_harness.sh`.
 - [X] T050 Check SC-001: list every inbox name with its requirement, test and commit in `specs/063-idea-inbox-hardening/traceability.md`. Fix gaps.
 - [X] T051 Walk through `specs/063-idea-inbox-hardening/quickstart.md` sections 1 to 3 in a temporary directory.
 - [X] T052 Run `make sync-scripts-check` and `make test` once (JOBS=1), fix what fails with narrow runs, record the result in `specs/063-idea-inbox-hardening/traceability.md`, and commit it.
-- [ ] T053 Add the CHANGELOG entries in `CHANGELOG.md` under Unreleased as the last commit of the implementation (FR-034).
+- [X] T053 Add the CHANGELOG entries in `CHANGELOG.md` under Unreleased as the last commit of the implementation (FR-034).
 
 ---
 
