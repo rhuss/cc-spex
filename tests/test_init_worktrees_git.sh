@@ -76,8 +76,17 @@ set_enabled() {
   jq --arg id "$1" --argjson v "$2" '.extensions[$id] = ((.extensions[$id] // {}) + {enabled: $v})' "$REG" > "$REG.tmp" && mv "$REG.tmp" "$REG"
 }
 case "$1 $2" in
-  "init "*) exit 0 ;;
+  "version ") echo "specify 1.5.0"; exit 0 ;;
+  "init "*)
+    if [ -e "$STUB_ROOT/init-creates-skills" ]; then
+      mkdir -p .specify/templates; : > .specify/templates/spec-template.md
+      for cmd in specify plan implement tasks clarify; do
+        mkdir -p ".claude/skills/speckit-$cmd"; : > ".claude/skills/speckit-$cmd/SKILL.md"
+      done
+    fi
+    exit 0 ;;
   "extension remove")
+    [ "$3" != spex-detach ] || rm -rf ".specify/extensions/$3"
     jq --arg id "$3" 'del(.extensions[$id])' "$REG" > "$REG.tmp" && mv "$REG.tmp" "$REG"
     exit 0 ;;
   "extension add")
@@ -85,7 +94,11 @@ case "$1 $2" in
       [ "$GIT_OK" = yes ] || exit 1
       set_enabled git true; exit 0
     fi
-    id=$(basename "$3"); mkdir -p ".specify/extensions/$id"; set_enabled "$id" true; exit 0 ;;
+    id=$(basename "$3")
+    if grep -qxF "$id" "$STUB_ROOT/fail-add" 2>/dev/null; then echo "stub: cannot install $id"; exit 1; fi
+    mkdir -p ".specify/extensions/$id"
+    [ "$id" != spex-detach ] || cp "$3/config-template.yml" ".specify/extensions/$id/spex-detach-config.yml"
+    set_enabled "$id" true; exit 0 ;;
   "extension enable")
     if [ "$3" = "git" ] && [ "$GIT_OK" != yes ]; then exit 1; fi
     set_enabled "$3" true; exit 0 ;;
@@ -288,6 +301,115 @@ OUT=$(cd "$PROJ" && STUB_ROOT="$TMPROOT" TMPDIR="$TMPROOT/tmp" PATH="$TMPROOT/bi
 assert_eq "exit code 3 (restart required)" "3" "$RC"
 assert_eq "settings.json migrated" '["Write","Skill"]' "$(jq -c .permissions.allow "$PROJ/.claude/settings.json")"
 assert_contains "Migrated line" "Migrated: .claude/settings.json permissions: Write(*) -> Write" "$OUT"
+
+# --- Refusals and failures change nothing silently (spec 063 FR-025, FR-026) ---
+
+# make_script_copy: a copy of spex that has no setup.yml, so spex-init.sh takes
+# the legacy path. Sets COPY_SCRIPT.
+make_script_copy() {
+  cp -R "$REPO_ROOT/spex" "$TMPROOT/spex-copy"
+  rm -f "$TMPROOT/spex-copy/setup.yml"
+  COPY_SCRIPT="$TMPROOT/spex-copy/scripts/spex-init.sh"
+}
+
+# make_ready: what check_ready wants to see for the fast path
+make_ready() {
+  local cmd
+  mkdir -p "$PROJ/.specify/templates"
+  : > "$PROJ/.specify/templates/spec-template.md"
+  for cmd in specify plan implement tasks clarify; do
+    mkdir -p "$PROJ/.claude/skills/speckit-$cmd"
+    : > "$PROJ/.claude/skills/speckit-$cmd/SKILL.md"
+  done
+}
+
+# run_path <refresh|update|fast|slow|first>: runs one init path on $PROJ, sets RC and OUT.
+#   fast  legacy path, project is ready
+#   slow  legacy path, `specify init` completes a project that has skills
+#   first legacy path, `specify init` creates the skills
+run_path() {
+  local flag="" script="$INIT_SCRIPT"
+  rm -f "$TMPROOT/init-creates-skills"
+  case "$1" in
+    refresh|update) flag="--$1" ;;
+    fast) make_script_copy; make_ready; script="$COPY_SCRIPT" ;;
+    slow) make_script_copy; make_ready; rm "$PROJ/.specify/templates/spec-template.md"
+      touch "$TMPROOT/init-creates-skills"; script="$COPY_SCRIPT" ;;
+    first) make_script_copy; touch "$TMPROOT/init-creates-skills"; script="$COPY_SCRIPT" ;;
+  esac
+  [ -z "${BREAK_RENDER:-}" ] || break_render
+  : > "$TMPROOT/specify-calls.log"
+  RC=0
+  # shellcheck disable=SC2086
+  OUT=$(cd "$PROJ" && STUB_ROOT="$TMPROOT" TMPDIR="$TMPROOT/tmp" PATH="$TMPROOT/bin:$PATH" bash "$script" $flag 2>&1) || RC=$?
+  rm -rf "$TMPROOT/spex-copy"
+}
+
+enabled_set() {
+  jq -c '.extensions | map_values(.enabled) | to_entries | sort_by(.key) | from_entries' "$PROJ/.specify/extensions/.registry"
+}
+
+assert_not_ready() {
+  assert_eq "$1: exit code 1" "1" "$RC"
+  assert_not_contains "$1: no READY" "READY" "$OUT"
+  assert_not_contains "$1: no RESTART_REQUIRED" "RESTART_REQUIRED" "$OUT"
+}
+
+for path in refresh update fast slow first; do
+  echo "Test: [$path] a refusal for the missing git extension changes nothing"
+  make_project false no '{"spex-gates": true, "spex-teams": false, "spex-collab": true}'
+  printf '#!/bin/sh\nexit 0\n' > "$TMPROOT/bin/uv"; chmod +x "$TMPROOT/bin/uv"
+  # The declaration adds spex-worktrees, which the registry has disabled.
+  write_declaration "spex,spex-gates,spex-worktrees"
+  mkdir -p "$PROJ/.specify/extensions/spex-gates" "$PROJ/.specify/extensions/spex-collab"
+  SET_BEFORE=$(enabled_set)
+  DECL_BEFORE=$(cksum < "$PROJ/.specify/spex.json")
+  run_path "$path"
+  assert_not_ready "$path"
+  assert_contains "$path: the git error is shown" "ERROR: spex-worktrees requires the spec-kit git extension" "$OUT"
+  assert_contains "$path: with the fix" "leaves out spex-worktrees" "$OUT"
+  assert_eq "$path: enabled extensions unchanged" "$SET_BEFORE" "$(enabled_set)"
+  assert_eq "$path: declaration unchanged" "$DECL_BEFORE" "$(cksum < "$PROJ/.specify/spex.json")"
+  assert_not_contains "$path: nothing was removed" "extension remove" "$(cat "$TMPROOT/specify-calls.log")"
+  assert_eq "$path: no files left in TMPDIR" "" "$(ls -A "$TMPROOT/tmp")"
+done
+
+echo "Test: a refusal without a declaration changes nothing either"
+make_project true no '{"spex-gates": true, "spex-teams": false}'
+mkdir -p "$PROJ/.specify/extensions/spex-gates"
+SET_BEFORE=$(enabled_set)
+run_path refresh
+assert_not_ready "no declaration"
+assert_eq "enabled extensions unchanged" "$SET_BEFORE" "$(enabled_set)"
+assert_not_contains "nothing was removed" "extension remove" "$(cat "$TMPROOT/specify-calls.log")"
+
+echo "Test: a first setup with a working git extension still succeeds"
+make_project false yes
+printf '{"schema_version":"1.0","extensions":{}}' > "$PROJ/.specify/extensions/.registry"
+run_path first
+assert_eq "exit code 3 (restart required)" "3" "$RC"
+assert_eq "git enabled" "true" "$(registry_enabled git)"
+assert_eq "spex-worktrees enabled" "true" "$(registry_enabled spex-worktrees)"
+
+echo "Test: after a refusal, a detach configuration reset to the template stays the template"
+make_project false no '{"spex-gates": true, "spex-detach": true}'
+DETACH_CONFIG="$PROJ/.specify/extensions/spex-detach/spex-detach-config.yml"
+DETACH_TEMPLATE="$REPO_ROOT/spex/extensions/spex-detach/config-template.yml"
+mkdir -p "$(dirname "$DETACH_CONFIG")"
+printf 'archive:\n  path: ../mine\n' > "$DETACH_CONFIG"
+write_declaration "spex,spex-gates,spex-worktrees,spex-detach"
+run_path refresh
+assert_not_ready "detach refusal"
+assert_eq "the configuration is untouched" "  path: ../mine" "$(sed -n 2p "$DETACH_CONFIG")"
+assert_eq "no saved copy is left" "gone" "$([ -e "$PROJ/.specify/.spex-detach-config.saved.yml" ] && echo there || echo gone)"
+cp "$DETACH_TEMPLATE" "$DETACH_CONFIG"
+echo yes > "$TMPROOT/git-available"
+run_path refresh
+assert_eq "the next run succeeds" "3" "$RC"
+assert_eq "the template was not replaced by the old configuration" "same" \
+  "$(cmp -s "$DETACH_TEMPLATE" "$DETACH_CONFIG" && echo same || echo different)"
+
+# T039
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"

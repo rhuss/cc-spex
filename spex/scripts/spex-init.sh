@@ -519,15 +519,35 @@ install_extensions() {
       exit 1
     fi
     use_declaration=true
-    if [ -f "$registry" ]; then
-      snapshot=$(mktemp "${TMPDIR:-/tmp}/spex-registry-before.XXXXXX")
-      cp "$registry" "$snapshot"
-    fi
   else
     # Without a declaration (FR-016): remove + add re-registers an extension
     # as enabled. Remember which ones the user had disabled, so they can be
     # disabled again afterwards.
     prev_disabled=$(jq -r '.extensions // {} | to_entries[] | select(.value.enabled == false) | .key' "$registry" 2>/dev/null || true)
+  fi
+
+  # spex-worktrees needs the git extension. Check that before the first
+  # extension is reinstalled, so a refusal leaves everything as it was. Without
+  # a declaration, spex-worktrees ends up enabled when it is enabled now or not
+  # installed yet.
+  local selection=""
+  if [ "$use_declaration" = true ]; then
+    if ! selection=$(python3 "$profile_tool" resolve --root "$PWD" | jq -r '.extensions | join(",")'); then
+      echo "ERROR: cannot read the extension selection from .specify/spex.json" >&2
+      exit 1
+    fi
+  elif ! printf '%s\n' "$prev_disabled" | grep -qxF "spex-worktrees"; then
+    selection="spex-worktrees"
+  fi
+  if ! sh "$plugin_root/scripts/spex-ensure-git-extension.sh" "$selection"; then
+    # The saved detach configuration is not needed: nothing was reinstalled.
+    detach_config discard-unchanged
+    exit 1
+  fi
+
+  if [ "$use_declaration" = true ] && [ -f "$registry" ]; then
+    snapshot=$(mktemp "${TMPDIR:-/tmp}/spex-registry-before.XXXXXX")
+    cp "$registry" "$snapshot"
   fi
 
   # spex-detach is opt-in. Remember whether it was enabled before reinstalling
@@ -616,65 +636,12 @@ install_extensions() {
     done
   fi
 
-  # Enforce git extension dependency: worktrees needs git for branch creation.
-  # With spex-worktrees enabled and no git extension, specify would fall back
-  # to a hand-made branch in the main checkout, so refuse the setup instead.
-  # Without a declaration, a spex-worktrees the user had disabled never
-  # triggers the refusal, even if restoring the disabled state above failed
-  # (prev_disabled is empty on the declaration path, so a declaration that
-  # enables spex-worktrees always gets the git check).
-  local worktrees_enabled
-  worktrees_enabled=$(jq -r '.extensions["spex-worktrees"].enabled // false' "$registry" 2>/dev/null || echo false)
-  if printf '%s\n' "$prev_disabled" | grep -qxF "spex-worktrees"; then
-    worktrees_enabled=false
-  fi
-  if [ "$worktrees_enabled" = "true" ]; then
-    local git_enabled
-    git_enabled=$(jq -r '.extensions.git.enabled // false' "$registry" 2>/dev/null || echo false)
-    if [ "$git_enabled" != "true" ]; then
-      # Enable it, or install the bundled git extension when it is missing.
-      if specify extension enable git >/dev/null 2>&1 || specify extension add git >/dev/null 2>&1; then
-        git_enabled=$(jq -r '.extensions.git.enabled // false' "$registry" 2>/dev/null || echo false)
-      fi
-      if [ "$git_enabled" = "true" ]; then
-        echo "  Enabled git extension (required by spex-worktrees)"
-      else
-        worktrees_git_error
-        exit 1
-      fi
-    fi
-  fi
-
   # Reinstalling dropped the extension skills of every harness and rendered
   # them, with neutral markers, only for the default one.
   if ! harnesses render; then
     echo "ERROR: could not render the extension skills" >&2
     exit 1
   fi
-}
-
-# True when spex-worktrees is enabled but the git extension is not.
-worktrees_missing_git() {
-  local registry=".specify/extensions/.registry"
-  [ "$(jq -r '.extensions["spex-worktrees"].enabled // false' "$registry" 2>/dev/null || echo false)" = "true" ] &&
-    [ "$(jq -r '.extensions.git.enabled // false' "$registry" 2>/dev/null || echo false)" != "true" ]
-}
-
-# Error shown when spex-worktrees is enabled but the git extension is not.
-# The second fix changes the selection through setup (FR-019), so the project
-# declaration and the enabled extensions stay in agreement.
-worktrees_git_error() {
-  local setup_workflow
-  setup_workflow="$(cd "$(dirname "$0")/.." && pwd)/setup.yml"
-  {
-    echo "ERROR: spex-worktrees requires the spec-kit git extension"
-    echo "The git extension creates the feature branch inside the worktree; without it the branch would be made in the main checkout."
-    echo "Fix it with one of:"
-    echo "  specify extension add git      (or: specify extension enable git), then run /spex:init again"
-    echo "  re-run setup with an extension selection that leaves out spex-worktrees, for example:"
-    echo "    specify workflow run \"$setup_workflow\" -i extensions=spex-gates,spex-deep-review"
-    echo "  After a direct specify workflow run, sh \"$(dirname "$setup_workflow")/scripts/spex-setup-report.sh\" prints the extension changes and errors."
-  } >&2
 }
 
 # --- Migrate legacy constitution symlink setup ---
@@ -964,11 +931,19 @@ case "${1:-}" in
       # Before the install, so the stealth-mode verification sees spex's own
       # exclude rules (including the re-include rules).
       configure_git_exclude 2>/dev/null || true
-      # Quiet install, but never swallow the spex-worktrees/git refusal.
+      # Quiet install, but a failure is never silent: show all of its output.
       _inst_rc=0
       _inst_out=$(install_extensions 2>&1) || _inst_rc=$?
-      if [ "$_inst_rc" -ne 0 ] && worktrees_missing_git; then
-        worktrees_git_error
+      if [ "$_inst_rc" -ne 0 ]; then
+        printf '%s\n' "$_inst_out" >&2
+        # When restoring the detach configuration failed during the install,
+        # retry it, so the next run starts from the user's configuration.
+        # When spex-detach was not re-added, the saved copy stays for the next
+        # run (as on the other paths).
+        if detach_config pending; then
+          detach_config restore || exit 1
+          echo "ERROR: restoring the spex-detach configuration failed during the install; it is restored now. Run /spex:init again to apply the extension selection." >&2
+        fi
         exit 1
       fi
       # The install output is discarded, except for the stealth-mode lines
@@ -980,19 +955,6 @@ case "${1:-}" in
         w && /^  / { print; next }
         { w = 0 }' >&2
       [ "$_declared" = false ] || SPEX_DETACH_ENSURED=1
-      # If restoring the detach configuration failed during the install,
-      # retry visibly so the error is shown. When spex-detach was not
-      # re-added, the saved copy stays for the next run (as on the other
-      # paths).
-      if detach_config pending; then
-        detach_config restore || exit 1
-        # The install stopped at the failed restore, before the extension
-        # selection was applied: report it instead of claiming READY.
-        if [ "$_inst_rc" -ne 0 ]; then
-          echo "ERROR: restoring the spex-detach configuration failed during the install; it is restored now. Run /spex:init again to apply the extension selection." >&2
-          exit 1
-        fi
-      fi
       ensure_extension_skills 2>/dev/null || true
       configure_statusline || true
       run_detach_ensure || true

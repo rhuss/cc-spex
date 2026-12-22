@@ -7,6 +7,9 @@
 #   spex-detach-config.sh restore  # right after spex-detach is re-added
 #   spex-detach-config.sh pending  # exit 0 when a saved copy waits to be
 #                                  # restored into an installed spex-detach
+#   spex-detach-config.sh discard-unchanged
+#                                  # when setup stops before it reinstalls
+#                                  # anything: drop the copy again
 #
 # `specify extension remove` deletes .specify/extensions/spex-detach/ with
 # its configuration, and `add` installs the template. `save` copies the
@@ -24,6 +27,10 @@
 #            template stays, FR-008).
 #   pending: exit 0 when a saved copy exists and spex-detach is installed
 #            (restore would apply it), 1 otherwise. Changes nothing.
+#   discard-unchanged: saved copy identical to the config -> delete the copy.
+#            It would replace a configuration that the user resets to the
+#            template before the next run. A copy that differs holds the real
+#            configuration of an interrupted run and stays. Always exit 0.
 #
 # Exit codes: 0 success, 1 save or restore failed (pending: nothing to
 # restore), 2 usage error.
@@ -36,7 +43,7 @@ SAVED=".specify/.spex-detach-config.saved.yml"
 TEMPLATE="$(dirname "$0")/../extensions/spex-detach/config-template.yml"
 
 usage() {
-  echo "Usage: spex-detach-config.sh save|restore|pending" >&2
+  echo "Usage: spex-detach-config.sh save|restore|pending|discard-unchanged" >&2
   exit 2
 }
 
@@ -88,6 +95,12 @@ case "$1" in
   pending)
     [ -f "$SAVED" ] && [ ! -L "$SAVED" ] && [ -f "$(dirname "$CONFIG")/extension.yml" ]
     exit $?
+    ;;
+  discard-unchanged)
+    if [ -f "$SAVED" ] && [ ! -L "$SAVED" ] && [ -f "$CONFIG" ] && cmp -s "$SAVED" "$CONFIG"; then
+      rm -f "$SAVED" 2>/dev/null || true
+    fi
+    exit 0
     ;;
   *)
     usage

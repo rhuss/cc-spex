@@ -242,6 +242,21 @@ steps:
       case "{{ inputs.integration }}" in ""|auto) set -- "$@" --with-running ;; esac
       sh "$SOURCE/scripts/spex-harnesses.sh" "$@" init
 
+  # spex-worktrees needs the spec-kit git extension. This runs after
+  # `specify init` (a first setup has no project before that) and before the
+  # first extension is reinstalled, so a refusal leaves the enabled extensions
+  # and the stored selection as they were. The configuration that
+  # save-detach-config saved is not needed then.
+  - id: enforce-git-extension
+    type: shell
+    run: |
+      SOURCE="{{ steps.validate-source.output.stdout }}"
+      if ! sh "$SOURCE/scripts/spex-ensure-git-extension.sh" "{{ steps.selected-extensions.output.stdout }}"; then
+        sh "$SOURCE/scripts/spex-detach-config.sh" discard-unchanged
+        exit 1
+      fi
+      printf "ok"
+
   # Keep a copy of the registry as it was before reinstalling, so
   # apply-extensions reports only real changes (it removes the copy).
   - id: snapshot-before-install
@@ -438,33 +453,6 @@ steps:
         echo "ERROR: could not apply the extension selection ($SELECTED)" >&2
         exit "$rc"
       fi
-      printf "ok"
-
-  - id: enforce-git-extension
-    type: shell
-    run: |
-      SOURCE="{{ steps.validate-source.output.stdout }}"
-      SELECTED="{{ steps.selected-extensions.output.stdout }}"
-      case ",$SELECTED," in
-        *,spex-worktrees,*)
-          if jq -e '.extensions.git.enabled == true' .specify/extensions/.registry >/dev/null 2>&1; then
-            :
-          elif specify extension enable git >/dev/null 2>&1 || specify extension add git >/dev/null 2>&1; then
-            echo "Enabled git extension (required by spex-worktrees for branch creation)" >&2
-          fi
-          if ! jq -e '.extensions.git.enabled == true' .specify/extensions/.registry >/dev/null 2>&1; then
-            echo "ERROR: spex-worktrees requires the spec-kit git extension" >&2
-            echo "The git extension creates the feature branch inside the worktree; without it the branch would be made in the main checkout." >&2
-            echo "Fix it with one of:" >&2
-            echo "  specify extension add git      (or: specify extension enable git), then run setup again" >&2
-            echo "  re-run setup with an extension selection that leaves out spex-worktrees, for example:" >&2
-            echo "    specify workflow run \"$SOURCE/setup.yml\" -i extensions=spex-gates,spex-deep-review" >&2
-            echo "    (Codex: \$cc-spex-init --extensions spex-gates,spex-deep-review)" >&2
-            echo "  After a direct specify workflow run, sh \"$SOURCE/scripts/spex-setup-report.sh\" prints the extension changes and errors." >&2
-            exit 1
-          fi
-          ;;
-      esac
       printf "ok"
 
   - id: persist-request

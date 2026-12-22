@@ -447,6 +447,7 @@ NOGIT_BIN="$SCRATCH/nogit-bin"
 mkdir -p "$NOGIT_BIN"
 cat > "$NOGIT_BIN/specify" <<STUB
 #!/usr/bin/env bash
+printf '%s\n' "\$*" >> "$SCRATCH/nogit-calls.log"
 case "\${1:-} \${2:-} \${3:-}" in
   "extension add git"|"extension enable git")
     echo "git extension unavailable in this test" >&2
@@ -471,6 +472,37 @@ if printf '%s' "$nogit_report" | grep -qF "extension disable spex-worktrees"; th
 fi
 [ ! -e "$nogit/.specify/spex.json" ] || fail "worktrees without git: a declaration was written"
 echo "PASS: without the git extension, setup stops before persisting and prints the FR-019 guidance"
+
+# The same refusal in a project that is already set up leaves it as it was
+# (spec 063 FR-025): no extension is reinstalled, enabled or disabled, and a
+# detach configuration that the user resets afterwards is not replaced by the
+# copy that this run saved.
+refused="$(new_project refused-later)"
+refused_config="$refused/.specify/extensions/spex-detach/spex-detach-config.yml"
+run_case "before the refusal" "$refused" -i integration=claude -i extensions=spex-gates,spex-detach -i security=safe
+yq -i '.archive.path = "../refused-specs"' "$refused_config"
+refused_set="$(jq -cS '.extensions | map_values(.enabled)' "$refused/.specify/extensions/.registry")"
+refused_profile="$(profile_hash "$refused")"
+refused_config_hash="$(shasum -a 256 "$refused_config" | awk '{print $1}')"
+: > "$SCRATCH/nogit-calls.log"
+refused_out="$(PATH="$NOGIT_BIN:$PATH" setup_in "$refused" "$SRC" -i extensions=spex-gates,spex-worktrees,spex-collab)" &&
+  fail "refusal in a project: setup succeeded"
+jq -e '.status == "failed" and .current_step_id == "enforce-git-extension"' <<<"$refused_out" >/dev/null ||
+  fail "refusal in a project: unexpected result $refused_out"
+[ "$(jq -cS '.extensions | map_values(.enabled)' "$refused/.specify/extensions/.registry")" = "$refused_set" ] ||
+  fail "refusal in a project: the enabled extensions changed from $refused_set"
+[ "$(profile_hash "$refused")" = "$refused_profile" ] || fail "refusal in a project: .specify/spex.json changed"
+[ "$(shasum -a 256 "$refused_config" | awk '{print $1}')" = "$refused_config_hash" ] ||
+  fail "refusal in a project: the detach configuration changed"
+if grep -E '^extension (remove|disable)|^extension (add|enable) [^g]' "$SCRATCH/nogit-calls.log"; then
+  fail "refusal in a project: extensions were touched"
+fi
+[ ! -e "$refused/.specify/.spex-detach-config.saved.yml" ] || fail "refusal in a project: saved detach configuration left behind"
+cp "$SRC/extensions/spex-detach/config-template.yml" "$refused_config"
+run_case "after the refusal" "$refused"
+cmp -s "$SRC/extensions/spex-detach/config-template.yml" "$refused_config" ||
+  fail "after the refusal: the configuration that the user reset to the template was replaced"
+echo "PASS: a refusal in an existing project changes no extension, no declaration and no detach configuration"
 
 # --- Spec 061: permission rules (FR-002, FR-004, FR-010) --------------------
 

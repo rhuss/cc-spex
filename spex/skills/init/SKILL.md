@@ -49,19 +49,9 @@ RESOLVED=$(python3 "<scripts>/spex-setup-profile.py" resolve --root "$PWD" \
   --extensions "spex,<csv>" --legacy-permissions <permissions> \
   [--harness "$(sh "<scripts>/spex-harnesses.sh" list | head -n 1)"])
 SELECTED=$(printf '%s' "$RESOLVED" | jq -r '.extensions | join(",")')
+sh "<scripts>/spex-ensure-git-extension.sh" "$SELECTED"
 sh "<scripts>/spex-apply-extensions.sh" "$SELECTED"
 rm -f .specify/.spex-detach-was-enabled
-case ",$SELECTED," in
-  *,spex-worktrees,*)
-    jq -e '.extensions.git.enabled == true' .specify/extensions/.registry >/dev/null 2>&1 ||
-      specify extension enable git >/dev/null 2>&1 || specify extension add git >/dev/null 2>&1 || true
-    jq -e '.extensions.git.enabled == true' .specify/extensions/.registry >/dev/null 2>&1 || {
-      echo "ERROR: spex-worktrees requires the spec-kit git extension" >&2
-      echo "Fix it with one of: specify extension add git, then run /spex:init again;" >&2
-      echo "or run /spex:init again with a selection that leaves out spex-worktrees." >&2
-      exit 1
-    } ;;
-esac
 sh "<scripts>/spex-harnesses.sh" render
 printf '%s' "$RESOLVED" | python3 "<scripts>/spex-setup-profile.py" persist --root "$PWD"
 ```
@@ -72,6 +62,7 @@ Run the block as one Bash call so `set -e` stops it before `persist` when a step
 - `spex-harnesses.sh render` renders the selected extensions' skills for every harness installed in the project. Keep it after the enable steps.
 - Always start `--extensions` with `spex`, so choosing no optional extension yields only `spex`.
 - `--legacy-permissions` maps None to `safe`, Standard to `autonomous` and YOLO to `yolo` in `.specify/spex.json`.
+- `spex-ensure-git-extension.sh` runs before the selection is applied. When it refuses, no extension and no stored selection has changed.
 - If the block fails, the declaration is not written. Show the error and STOP. For `ERROR: spex-worktrees requires the spec-kit git extension`, offer the two fixes from Step 1: add the git extension and run `/spex:init` again, or choose again without `spex-worktrees`. Otherwise report the `Enabled:` / `Disabled:` lines in Step 4.
 
 **Permissions**: The `specify` CLI does not manage permissions. All Claude permission writes go through `spex-permissions.sh` in the same `<scripts>` directory. Do not edit `.claude/settings.json` yourself, and do not merge rules with your own `jq` calls. Run the block for the user's choice as one Bash call, copying the rule arguments verbatim (do not modify or rephrase the permission strings):

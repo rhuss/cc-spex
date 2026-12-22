@@ -244,6 +244,26 @@ assert_contains "error names the config file" "ERROR: cannot save $CONFIG" "$ERR
 assert_eq "directory left empty" "" "$(ls -A "$SAVED")"
 cleanup
 
+echo "=== Test: discard-unchanged (spec 063 FR-025) ==="
+setup_test_repo
+RC=0; sh "$CONFIG_SCRIPT" discard-unchanged || RC=$?
+assert_eq "nothing saved: exits 0" "0" "$RC"
+write_custom_config
+sh "$CONFIG_SCRIPT" save
+RC=0; sh "$CONFIG_SCRIPT" discard-unchanged || RC=$?
+assert_eq "identical copy: exits 0" "0" "$RC"
+assert_eq "identical copy: deleted" "false" "$([ -e "$SAVED" ] && echo true || echo false)"
+assert_eq "the configuration stays" "true" "$([ -f "$CONFIG" ] && echo true || echo false)"
+sh "$CONFIG_SCRIPT" save
+echo "changed: true" >> "$CONFIG"
+RC=0; sh "$CONFIG_SCRIPT" discard-unchanged || RC=$?
+assert_eq "different copy: exits 0" "0" "$RC"
+assert_eq "different copy: kept" "true" "$([ -f "$SAVED" ] && echo true || echo false)"
+rm "$CONFIG"
+sh "$CONFIG_SCRIPT" discard-unchanged
+assert_eq "no configuration: copy kept" "true" "$([ -f "$SAVED" ] && echo true || echo false)"
+cleanup
+
 echo "=== Test: usage errors exit 2 ==="
 setup_test_repo
 RC=0; sh "$CONFIG_SCRIPT" >/dev/null 2>&1 || RC=$?
