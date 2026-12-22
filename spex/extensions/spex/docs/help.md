@@ -88,18 +88,23 @@ spex EXTENSIONS (quality gates for spec-kit commands)
                         commits spec artifacts, offers spec PR
     /speckit-implement → verifies spec package before starting,
                          runs code review + verification after
+    review-code gate  → includes spec-declared constants drift check
+                        when spec has a ## Constants section.
+                        Detects value mismatches, missing constants,
+                        and multi-file consolidation issues.
 
   spex-teams extension (experimental):
     /speckit-implement → parallel task execution via Claude Code
                          Agent Teams with spec guardian review
 
   spex-deep-review extension:
-    /speckit-spex-review-code → runs 5 specialized review agents
-                        (correctness, architecture, security,
-                        production-readiness, test-quality) after spec
-                        compliance passes, auto-fixes Critical/Important
-                        findings (up to 3 rounds), writes
-                        review-findings.md.
+    /speckit-spex-review-code → When cc-review is installed, delegates to
+                        cc-review for enhanced review (6 agents + external
+                        tools like CodeRabbit, Copilot, Codex). When
+                        cc-review is absent, runs simplified built-in
+                        review (6 agents, fix loop, no external tools).
+                        Auto-fixes Critical/Important findings (up to 3
+                        rounds), writes review-findings.md.
                         Fix loop runs project test suite after each round
                         (auto-detected or configured via test_command).
                         Correctness agent detects swallowed errors.
@@ -110,9 +115,9 @@ spex EXTENSIONS (quality gates for spec-kit commands)
                         Layer comparison (checkpoint vs final) in ship mode.
                         Project hints via .specify/review-hints.md.
                         Combines with spex-teams for parallel execution.
-                        Optionally includes CodeRabbit + Copilot CLIs.
-                        Flags: --no-external, --no-coderabbit, --no-copilot
-                               --external, --coderabbit, --copilot
+                        Optionally includes CodeRabbit, Copilot, + Codex CLIs.
+                        Flags: --no-external, --no-coderabbit, --no-copilot, --no-codex
+                               --external, --coderabbit, --copilot, --codex
 
   spex-worktrees extension:
     /speckit-specify  → creates the worktree FIRST (provisional name
@@ -133,28 +138,40 @@ spex EXTENSIONS (quality gates for spec-kit commands)
 
   spex-collab extension:
     /speckit-tasks    → auto-generates REVIEWERS.md, offers [Spec] PR
-    /speckit-implement → presents phase split proposal (before hook)
+    /speckit-implement → smart phase split: estimates file count, skips
+                         prompt for small features (< file_threshold),
+                         merges adjacent small phases for large features
+                         (before hook)
     /speckit-spex-collab-phase-manager → PR creation + REVIEWERS.md updates per phase
                                          After spec PR: suggests triage with /loop command
                                          After spec triage: gate check recommends same-PR or split
                                          After impl push: suggests triage (deep-review first if enabled)
     /speckit-spex-collab-revise   → revise spec from PR feedback, cascade plan/tasks
     /speckit-spex-collab-reconcile → scan code against revised tasks, produce delta
-    /speckit-spex-collab-triage   → triage PR review comments (bot autonomous + human interactive)
-                                    Captures deferred/rejected themes to brainstorm/idea-inbox.md
-                                    Flags: --pr <number>
-                                    Loop:  /loop 5m /speckit-spex-collab-triage
+    Triage moved to cc-review plugin. Install cc-review for PR comment
+                                    triage: github.com/rhuss/cc-review
 
   spex-detach extension (opt-in, disabled by default):
-    /speckit-spex-finish → creates clean PR branch (pr/<branch>) with spec
-                           artifacts stripped, offers "Push clean PR branch
-                           to upstream" option. Verifies no .specify/, specs/,
-                           or brainstorm/ dirs remain on the clean branch.
-    /speckit-spex-detach-detach  → manual detach, archive, or brainstorm-context
-                                   Subcommands: detach, archive, brainstorm-context
+    Stealth mode: hides spec artifacts from git via .git/info/exclude.
+    Spec files stay on disk for normal workflows but never appear in
+    commits, PRs, or git status. Archives to sibling repo at finish time.
+    /speckit-spex-detach-detach  → enable/disable stealth mode, archive specs,
+                                   or check detach status
+                                   Subcommands: enable, disable, archive, is-enabled,
+                                   verify (check with git, changes nothing)
+    Setup with spex-detach selected writes the exclude entries, verifies
+    them with git and prints "Stealth mode: active (verified: ...)", or a
+    "WARNING: stealth mode is NOT fully active" block naming every path git
+    still sees (for example tracked files), or when the check cannot run.
+    An unreadable detach config is reported ("Stealth mode: cannot read
+    ...") and the default paths are used. A refresh keeps the detach
+    config byte for byte (no merge with newer template defaults) and adds
+    missing entries ("Repaired stealth mode: added ...").
     /speckit-spex-brainstorm     → when enabled + archive.path configured,
-                                   writes brainstorm docs to project-specs repo
-    Optional before_finish hook archives specs to project-specs repo
+                                   writes brainstorm docs to project-specs repo.
+                                   Scans sibling repo brainstorm/ for revisit
+                                   detection. Suggests sibling *-specs dirs
+                                   when archive.path is unconfigured.
 
   Triage lifecycle (spex-collab):
     After spec PR  → flow state: triage-spec, suggest /loop with delay notice
@@ -163,7 +180,10 @@ spex EXTENSIONS (quality gates for spec-kit commands)
                      Above threshold: recommend separate impl PR(s)
     After impl PR  → flow state: triage-impl, suggest /loop with delay notice
     Status line    → T badge: ○ pending, ▶ active, ✓ complete
-    Config         → triage.split_threshold (100), triage.loop_interval ("5m")
+    Config         → phases.file_threshold (20): min estimated files to
+                       propose multi-phase split. Below threshold, single
+                       phase is used silently. Set to 0 to always propose.
+                     → triage.split_threshold (100), triage.loop_interval ("5m")
                      in .specify/extensions/spex-collab/collab-config.yml
 
 
@@ -177,6 +197,9 @@ spex COMMANDS (helpers and configuration)
                                            Write(*) allow rules to bare tool names
                                 --update: upgrade specify CLI and refresh
                                           (includes the permission rule migration)
+                                Every run copies edited core templates in
+                                .specify/templates/ to .specify/templates/overrides/
+                                before specify init --force resets them ("Preserved:")
                                 Codex and Claude Code can share a project: every
                                 harness already installed is kept and refreshed, and
                                 the harness in .specify/spex.json stays the default
@@ -192,22 +215,29 @@ spex COMMANDS (helpers and configuration)
                                 (after a direct workflow run:
                                 sh spex/scripts/spex-setup-report.sh).
   $cc-spex-init               Codex: install or refresh spex from the Spex source bundled
-                                with the cc-spex Codex plugin (no clone, no download)
+                                with the cc-spex Codex plugin (no clone, no download).
+                                A ./spex directory in the project is used only with
+                                SPEX_SOURCE=./spex
                                 --extensions recommended|all|interactive|NAME,NAME
                                 --security safe|autonomous|yolo|interactive
                                 --integration codex|claude|opencode|auto (default codex)
                                 --refresh|--update
                                 Asks about extensions and security (like /spex:init);
                                 --refresh or --update reuses .specify/spex.json
+                                After setup, asks once per project whether to add
+                                "task progress" to the Codex footer and terminal title
+                                (edits ~/.codex/config.toml or $CODEX_HOME/config.toml;
+                                a "no" is stored as codex_progress in .specify/spex.json)
   /speckit-spex-worktrees-manage  List active worktrees, finish, cleanup, or repair
                                 (repair copies the spex setup into a manually
                                 created worktree the context hook warned about)
   /speckit-spex-brainstorm    Rough idea into formal spec (interactive dialogue)
                                 Checks brainstorm/idea-inbox.md for review seeds
+                                Flags: --sync (archive completed brainstorms to attic)
   /speckit-spex-ship          Autonomous full-cycle pipeline (brainstorm to completion)
                                 Requires: spex-gates + spex-deep-review extensions
                                 Flags: --ask always|smart|never,
-                                       --resume, --start-from <stage>
+                                       --resume [--ask <level>], --start-from <stage>
                                 Worktree: created before specify if spex-worktrees
                                 enabled; main checkout stays on its branch
                                 8 stages, then completion prompt (submit PR / merge / stop)
@@ -229,14 +259,15 @@ spex COMMANDS (helpers and configuration)
                                 Flags: --no-verify, --no-walkthrough, --skip-archive
                                 Runs verification first and stops on failure.
                                 Then reads the runbook status; offers to run or resume it when
-                                not passed, squashes commits, merges or keeps
-                                When spex-detach enabled: preserves the spec dir back to main
-                                before removing the worktree
+                                not passed, squashes commits, merges or keeps.
+                                When spex-detach enabled: archives specs to sibling repo and
+                                preserves the spec dir back to main before removing the worktree
   Ship drafts a runbook at the end of the pipeline (/speckit-spex-walkthrough --draft),
     so the feature can be tried later from the merged branch.
   /speckit-spex-review-spec   Check spec quality and completeness
   /speckit-spex-review-plan   Validate plan coverage, task quality, red flags
-  /speckit-spex-review-code   Check code compliance against spec
+  /speckit-spex-gates-review-code  Check code compliance against spec
+                                (includes spec-declared constants drift check)
   /speckit-spex-gates-verify  Verification only (finish runs it first)
   /speckit-spex-evolve        Reconcile spec/code drift. Once tasks are
                               complete, flow-back: mark old requirements
@@ -270,12 +301,25 @@ CLOSING OUT A FEATURE (after review passes)
 
   /speckit-spex-finish first runs /speckit-spex-gates-verify and stops
   before squash or merge if any gate fails (it skips the run when a pass is
-  already recorded for the current code). It then checks the walkthrough
-  gate (runs it if needed, skips if already completed at current commit),
+  already recorded for the current code, and then prints when, at which
+  commit and for which feature that pass was recorded). It then checks the walkthrough
+  gate (runs it if needed, skips if already completed at current commit;
+  a drafted runbook can also be skipped and marked done, recording every
+  step as skipped),
   squashes all commits into one with a conventional commit message, and
   merges to main with worktree cleanup, or keeps the branch.
   Use --no-verify to skip verification and --no-walkthrough to skip the
   walkthrough gate.
+
+  Commit reminder: a git commit on a feature branch whose spec has a
+  tasks.md, carrying code (not only specs/docs) and with no verification
+  recorded for the current code, gets a one-time reminder per session to
+  run /speckit-spex-gates-verify. Commits on main or other non-feature
+  branches never trigger it. The reminder looks at the checkout that the
+  commit goes to, also for "git -C <dir> commit" and "cd <dir> && git
+  commit". A recorded verification counts only for exactly the same code,
+  including executable bits. Records made by an older spex version, and
+  walkthrough results from it, count as out of date once.
 
   Extensions are managed via the specify CLI:
     specify extension enable <name>    Enable an extension
@@ -350,6 +394,16 @@ MULTI-AGENT SUPPORT
     Claude Code  Statusline, permissions in .claude/settings.json
     Codex CLI    Python hooks in .codex/hooks.json + AGENTS.md
     OpenCode     TypeScript plugin in .opencode/plugins/ + AGENTS.md
+
+  Ship progress outside Claude Code (no spex status line):
+    Codex        Banner line after every stage change, pause, failure,
+                 resume and completion, e.g.
+                 🧬 ship 🔨 implement ▓▓▓▓▓▓▓░░ 7/8 🧠
+                 plus an eight-stage checklist (update_plan). With the
+                 opt-in from $cc-spex-init, footer and title show Tasks n/8.
+                 Manual: run /statusline and /title, add "task progress".
+    OpenCode     Banner line only.
+    Source:      spex-ship-state.sh progress (BANNER and PLAN lines)
 
   Command adaptation (spex-adapt-commands.sh):
     Extension commands use harness-neutral vocabulary by default.

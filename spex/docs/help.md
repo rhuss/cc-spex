@@ -105,7 +105,14 @@ spex EXTENSIONS (quality gates for spec-kit commands)
                         review (6 agents, fix loop, no external tools).
                         Auto-fixes Critical/Important findings (up to 3
                         rounds), writes review-findings.md.
-                        Fix loop runs project test suite after each round.
+                        Fix loop runs project test suite after each round
+                        (auto-detected or configured via test_command).
+                        Correctness agent detects swallowed errors.
+                        Test-quality agent cross-refs spec acceptance
+                        scenarios against test verification methods.
+                        Notable findings captured to brainstorm/idea-inbox.md.
+                        Agent leaderboard with MVP after every run.
+                        Layer comparison (checkpoint vs final) in ship mode.
                         Project hints via .specify/review-hints.md.
                         Combines with spex-teams for parallel execution.
                         Optionally includes CodeRabbit, Copilot, + Codex CLIs.

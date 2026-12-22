@@ -173,6 +173,9 @@ SCRIPTS_spex_gates := spex-flow-state.sh spex-closeout-gate.sh spex-runbook-stat
 SCRIPTS_spex_collab := spex-flow-state.sh
 SCRIPTS_spex_deep_review := spex-flow-state.sh detect-cc-review.sh
 SCRIPTS_spex_worktrees := spex-worktree.sh
+# The help text has one source; the copy ships with the core extension
+HELP_SOURCE := spex/docs/help.md
+HELP_COPY := spex/extensions/spex/docs/help.md
 EXTENSIONS := spex spex-gates spex-collab spex-deep-review spex-worktrees
 
 sync-scripts:
@@ -202,6 +205,7 @@ sync-scripts:
 			case "$$script" in *.sh) chmod +x "spex/extensions/$$ext/scripts/$$script";; esac; \
 		done; \
 	done
+	@cp $(HELP_SOURCE) $(HELP_COPY)
 	@echo "Script sync complete."
 
 # Helper targets to print script lists per extension (used by sync-scripts)
@@ -253,13 +257,17 @@ sync-scripts-check:
 			fi; \
 		done; \
 	done; \
+	if ! cmp -s "$(HELP_SOURCE)" "$(HELP_COPY)"; then \
+		echo "STALE: $(HELP_COPY) differs from $(HELP_SOURCE)"; \
+		fail=1; \
+	fi; \
 	if [ $$fail -eq 1 ]; then \
 		echo ""; \
-		echo "Extension scripts are out of sync with canonical sources."; \
+		echo "Extension scripts or the help file are out of sync with canonical sources."; \
 		echo "Run 'make sync-scripts' to fix."; \
 		exit 1; \
 	fi; \
-	echo "All extension scripts are in sync."
+	echo "All extension scripts and the help file are in sync."
 
 check-upstream:
 	cd spex && ./scripts/check-upstream-changes.sh
@@ -279,7 +287,7 @@ help:
 	@echo "  test-permissions    - Test Claude permission rule apply/migrate (spex-permissions.sh)"
 	@echo "  test-detach         - Test spex-detach (verify/ensure, config preserve, init refresh path)"
 	@echo "  test-install-remote - Integration test: install from GitHub marketplace"
-	@echo "  sync-scripts        - Copy canonical scripts from spex/scripts/ to extension directories"
-	@echo "  sync-scripts-check  - Verify extension scripts match canonical sources (used by release)"
+	@echo "  sync-scripts        - Copy canonical scripts and the help file to the extension directories"
+	@echo "  sync-scripts-check  - Verify extension scripts and the help file match their sources (used by release)"
 	@echo "  release             - Full release: validate, sync-check, test, tag, push, bump to dev"
 	@echo "  check-upstream      - Check for upstream superpowers changes"

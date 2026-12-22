@@ -192,6 +192,27 @@ has_edge "ship leads to finish" '^ *Ship --.* Finish$'
 has_edge "submit leads to a pull request" '^ *Submit --> ImplPR'
 has_edge "finish lands the code" '^ *Finish --> Landed'
 
+echo "=== The help text has one source (063 FR-029) ==="
+HELP_SOURCE=spex/docs/help.md
+HELP_COPY=spex/extensions/spex/docs/help.md
+assert_eq "both help files are identical" "yes" "$(cmp -s "$REPO_ROOT/$HELP_SOURCE" "$REPO_ROOT/$HELP_COPY" && echo yes || echo no)"
+mkdir -p "$WORK/sync/spex"
+cp "$REPO_ROOT/Makefile" "$WORK/sync/"
+cp -R "$REPO_ROOT/spex/scripts" "$REPO_ROOT/spex/extensions" "$REPO_ROOT/spex/docs" "$WORK/sync/spex/"
+sync_check() { # sets SYNC_RC and SYNC_OUT
+  SYNC_RC=0
+  SYNC_OUT=$(make -C "$WORK/sync" sync-scripts-check 2>&1) || SYNC_RC=$?
+}
+sync_check
+assert_eq "the check passes when all copies match" "0" "$SYNC_RC"
+echo "a new line" >> "$WORK/sync/$HELP_SOURCE"
+sync_check
+assert_eq "the check fails when the help files differ" "yes" "$([ "$SYNC_RC" -ne 0 ] && echo yes || echo no)"
+assert_has "and names the file" "$SYNC_OUT" "STALE: $HELP_COPY"
+make -C "$WORK/sync" sync-scripts >/dev/null 2>&1
+sync_check
+assert_eq "sync-scripts repairs it" "0" "$SYNC_RC"
+
 echo ""
 echo "=== Results: $PASS passed, $FAIL failed ==="
 [ "$FAIL" -eq 0 ] || exit 1
