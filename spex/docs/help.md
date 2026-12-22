@@ -208,7 +208,9 @@ spex COMMANDS (helpers and configuration)
                                 (after a direct workflow run:
                                 sh spex/scripts/spex-setup-report.sh).
   $cc-spex-init               Codex: install or refresh spex from the Spex source bundled
-                                with the cc-spex Codex plugin (no clone, no download)
+                                with the cc-spex Codex plugin (no clone, no download).
+                                A ./spex directory in the project is used only with
+                                SPEX_SOURCE=./spex
                                 --extensions recommended|all|interactive|NAME,NAME
                                 --security safe|autonomous|yolo|interactive
                                 --integration codex|claude|opencode|auto (default codex)

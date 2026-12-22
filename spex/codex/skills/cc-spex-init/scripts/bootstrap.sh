@@ -4,8 +4,10 @@
 #
 # Run from the project root. The source is resolved in this order:
 #   1. SPEX_SOURCE (an explicit local Spex source)
-#   2. ./spex (the cc-spex repository itself)
-#   3. the bundled plugin tree, four directories above this script
+#   2. the bundled plugin tree, four directories above this script
+# A ./spex directory in the project is never used on its own: any cloned
+# repository could bring one, and setup runs its code. In the cc-spex repository
+# itself, set SPEX_SOURCE=./spex. A note says so when there is a ./spex.
 # Nothing is cloned or downloaded, and no temporary directory is created.
 #
 # Exit codes: 0 success, 1 missing prerequisite or invalid source, 2 usage
@@ -23,7 +25,7 @@ usage() {
 Usage: bootstrap.sh [OPTIONS]
 
 Runs the Spex setup workflow from the Spex source bundled with the cc-spex
-plugin (or from SPEX_SOURCE, or from ./spex in the cc-spex repository).
+plugin, or from SPEX_SOURCE (SPEX_SOURCE=./spex in the cc-spex repository).
 
 Options and defaults:
   --integration VALUE  codex (default), claude, opencode, auto
@@ -102,9 +104,6 @@ if [ -n "${SPEX_SOURCE:-}" ]; then
   fi
   source_dir=$(CDPATH='' cd -- "$SPEX_SOURCE" && pwd -P)
   source_kind=SPEX_SOURCE
-elif [ -f "spex/setup.yml" ] && [ -d "spex/extensions/spex" ]; then
-  source_dir=$(CDPATH='' cd -- spex && pwd -P)
-  source_kind=repository
 else
   script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P) || {
     echo "ERROR: cannot resolve the cc-spex plugin directory from $0." >&2
@@ -125,6 +124,10 @@ else
     fi
   done
   source_kind=bundled
+  if [ -f "spex/setup.yml" ] && [ -d "spex/extensions/spex" ] &&
+    [ "$(CDPATH='' cd -- spex && pwd -P)" != "$source_dir" ]; then
+    echo "NOTE: ./spex looks like a Spex source but is not used. To set up from it, run again with SPEX_SOURCE=./spex." >&2
+  fi
 fi
 
 # --- Workflow inputs (FR-011) ---

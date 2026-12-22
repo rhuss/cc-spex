@@ -11,6 +11,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 PLUGIN="$REPO_ROOT/spex"
 SKILL="$PLUGIN/codex/skills/cc-spex-init"
 BOOTSTRAP="$SKILL/scripts/bootstrap.sh"
+PROGRESS="$SKILL/scripts/codex-progress.sh"
 MANIFEST="$PLUGIN/.codex-plugin/plugin.json"
 MARKETPLACE="$REPO_ROOT/.agents/plugins/marketplace.json"
 REAL_GIT="$(command -v git)"
@@ -221,14 +222,38 @@ assert_eq "exit code 1" "1" "$RC"
 assert_contains "names SPEX_SOURCE" "SPEX_SOURCE does not contain a Spex source tree" "$(cat "$TMP/err")"
 assert_eq "specify not run" "no" "$([ -f "$TMP/specify.log" ] && echo yes || echo no)"
 
-echo "Test: ./spex takes precedence inside a repository-like directory"
+echo "Test: a ./spex directory is not used on its own (spec 063 FR-028)"
+SPEX_NOTE="NOTE: ./spex looks like a Spex source but is not used. To set up from it, run again with SPEX_SOURCE=./spex."
 proj="$(new_project repo-like)"
-mkdir -p "$proj/spex/extensions/spex"
+mkdir -p "$proj/spex/extensions/spex" "$proj/spex/scripts"
 : > "$proj/spex/setup.yml"
+printf 'open("%s", "w").close()\nprint("FAKE")\n' "$TMP/look-alike-ran" > "$proj/spex/scripts/spex-codex-progress.py"
 run_bootstrap "$proj" "$BOOTSTRAP"
 assert_eq "exit code 0" "0" "$RC"
-assert_contains "uses ./spex" "SPEX_SOURCE=$proj/spex" "$LOG"
-assert_contains "stderr names the repository source" "repository" "$ERR"
+assert_contains "uses the bundled source" "SPEX_SOURCE=$PLUGIN" "$LOG"
+assert_not_contains "never the look-alike" "SPEX_SOURCE=$proj/spex" "$LOG"
+assert_eq "one note names the opt-in" "$SPEX_NOTE" "$(printf '%s\n' "$ERR" | grep '^NOTE: ./spex')"
+progress_out="$(cd "$proj" && env -u SPEX_SOURCE CODEX_HOME="$TMP/look-alike-home" sh "$PROGRESS" check --root "$proj" 2>&1)" || true
+assert_eq "the progress helper uses the bundled source too" "ASK" "$progress_out"
+assert_eq "the look-alike helper was not run" "no" "$([ -e "$TMP/look-alike-ran" ] && echo yes || echo no)"
+
+echo "Test: SPEX_SOURCE=./spex opts in"
+RC=0
+rm -f "$TMP/specify.log"
+(cd "$proj" && SPEX_SOURCE=./spex STUB_ROOT="$TMP" TMPDIR="$TMP/tmpdir" PATH="$TMP/bin:$PATH" sh "$BOOTSTRAP") \
+  > "$TMP/out" 2> "$TMP/err" || RC=$?
+assert_eq "exit code 0" "0" "$RC"
+assert_contains "uses ./spex" "SPEX_SOURCE=$(cd "$proj/spex" && pwd -P)" "$(cat "$TMP/specify.log")"
+assert_not_contains "no note" "NOTE: ./spex" "$(cat "$TMP/err")"
+progress_out="$(cd "$proj" && SPEX_SOURCE=./spex sh "$PROGRESS" check --root "$proj" 2>&1)" || true
+assert_eq "the progress helper follows SPEX_SOURCE" "FAKE" "$progress_out"
+
+echo "Test: no note when the bundled source is ./spex itself"
+proj="$(new_project repo-itself)"
+ln -s "$PLUGIN" "$proj/spex"
+run_bootstrap "$proj" "$BOOTSTRAP"
+assert_eq "exit code 0" "0" "$RC"
+assert_not_contains "no note" "NOTE: ./spex" "$ERR"
 
 echo "Test: a broken bundled tree exits 1 without fetching anything"
 broken="$TMP/broken-root"
@@ -322,7 +347,6 @@ assert_not_contains "bootstrap does not clone" "git clone" "$(grep -v '^#' "$BOO
 assert_not_contains "bootstrap creates no temporary directory" "mktemp" "$(grep -v '^#' "$BOOTSTRAP")"
 
 echo "Test: Codex progress display (footer and terminal title setup)"
-PROGRESS="$SKILL/scripts/codex-progress.sh"
 assert_eq "codex-progress.sh is executable" "yes" "$([ -x "$PROGRESS" ] && echo yes || echo no)"
 assert_not_contains "codex-progress.sh does not clone" "git clone" "$(grep -v '^#' "$PROGRESS")"
 assert_not_contains "codex-progress.sh creates no temporary directory" "mktemp" "$(grep -v '^#' "$PROGRESS")"

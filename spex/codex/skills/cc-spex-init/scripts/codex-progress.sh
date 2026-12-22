@@ -4,16 +4,14 @@
 #
 # The source is resolved like bootstrap.sh:
 #   1. SPEX_SOURCE (an explicit local Spex source)
-#   2. ./spex (the cc-spex repository itself)
-#   3. the bundled plugin tree, four directories above this script
+#   2. the bundled plugin tree, four directories above this script
+# A ./spex directory in the project is never used on its own (see bootstrap.sh).
 # Exit codes of spex-codex-progress.py are passed through; 1 with ERROR: when
 # no Spex source or no python3 interpreter is found.
 set -eu
 
 if [ -n "${SPEX_SOURCE:-}" ]; then
   source_dir=$SPEX_SOURCE
-elif [ -f "spex/setup.yml" ] && [ -d "spex/extensions/spex" ]; then
-  source_dir=spex
 else
   script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P) || {
     echo "ERROR: cannot resolve the cc-spex plugin directory from $0." >&2
