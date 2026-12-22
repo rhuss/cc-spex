@@ -342,9 +342,11 @@ def do_locate(args):
     spec_dir = pos[0].rstrip("/") or "/"
     scratch = os.path.join(spec_dir, ".walkthrough")
     runbook = os.path.join(spec_dir, "RUNBOOK.md")
-    # The last two can be symlinks of their own
-    for path, shown in ((spec_dir, pos[0]), (scratch, scratch), (runbook, runbook)):
+    # Everything that is written or returned below can be a symlink of its own
+    inner = [os.path.join(scratch, name) for name in (".gitignore", "RUNBOOK.md")]
+    for path in [spec_dir, scratch, runbook] + inner:
         if not inside_project(path):
+            shown = pos[0] if path == spec_dir else path
             sys.stderr.write("locate: {} is outside the project\n".format(shown))
             sys.exit(1)
     detach, relocated = detach_relocation(spec_dir, runbook)
