@@ -353,13 +353,21 @@ def _harden_git():
 
     The hook runs git in the directory that the command names, before the user
     has approved the command. A cloned repository can contain a directory that
-    is laid out like a bare repository, with a configuration that starts a
-    program (core.fsmonitor). shared/verify-gate.sh does the same."""
+    is laid out like a bare repository, with a configuration or a git hook
+    that starts a program. git 2.38 and newer ignore such a directory with
+    safe.bareRepository, the other two help with older versions. Without
+    optional locks, git status does not rewrite the user's index.
+    shared/verify-gate.sh does the same."""
+    os.environ['GIT_OPTIONAL_LOCKS'] = '0'
     try:
         count = int(os.environ.get('GIT_CONFIG_COUNT') or 0)
     except ValueError:
         count = 0
-    for key, value in (('core.fsmonitor', 'false'), ('safe.bareRepository', 'explicit')):
+    for key, value in (
+        ('safe.bareRepository', 'explicit'),
+        ('core.fsmonitor', 'false'),
+        ('core.hooksPath', '/dev/null'),
+    ):
         os.environ[f'GIT_CONFIG_KEY_{count}'] = key
         os.environ[f'GIT_CONFIG_VALUE_{count}'] = value
         count += 1

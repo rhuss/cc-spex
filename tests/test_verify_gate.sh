@@ -305,6 +305,25 @@ rm -r lib
 git config core.fsmonitor "echo ran >> '$RAN'; false"
 expect shown "fsmonitor of a real checkout" "git add -A && git commit -m x"
 assert_eq "it is not started either" "no" "$([ -e "$RAN" ] && echo yes || echo no)"
+git config --unset core.fsmonitor
+mkdir -p .git/hooks
+printf '#!/bin/sh\necho ran >> "%s"\n' "$RAN" > .git/hooks/post-index-change
+chmod +x .git/hooks/post-index-change
+touch -t 202001010000 src/app.sh # git status would refresh the index
+INDEX_BEFORE=$(shasum .git/index)
+expect shown "git hook of a real checkout" "git add -A && git commit -m x"
+assert_eq "git hooks are not started" "no" "$([ -e "$RAN" ] && echo yes || echo no)"
+assert_eq "the index is not rewritten" "$INDEX_BEFORE" "$(shasum .git/index)"
+cleanup
+
+echo "=== Test: git settings of the caller's environment stay in effect ==="
+setup_test_repo
+git reset -q
+echo 'src/' > "$WORKDIR/ignore"
+expect shown "precondition: reminder without the setting" "git add -A && git commit -m x"
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.excludesFile GIT_CONFIG_VALUE_0="$WORKDIR/ignore"
+expect silent "the only code file is ignored by the caller's setting" "git add -A && git commit -m x"
+unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
 cleanup
 
 echo "=== Test: a verification script of the project is never run (spec 063 FR-008) ==="

@@ -46,15 +46,20 @@ esac
 # --- Settings for every git call below --------------------------------------
 # This hook runs git in the directory that the command names, before the user
 # has approved the command. A cloned repository can contain a directory that is
-# laid out like a bare repository, with a configuration that starts a program
-# (core.fsmonitor). pretool-gate.py does the same.
+# laid out like a bare repository, with a configuration or a git hook that
+# starts a program. git 2.38 and newer ignore such a directory with
+# safe.bareRepository, the other two help with older versions. Without optional
+# locks, git status does not rewrite the user's index. pretool-gate.py does the
+# same.
+export GIT_OPTIONAL_LOCKS=0
 case "${GIT_CONFIG_COUNT:-}" in
   ''|*[!0123456789]*|0?*|????*) GIT_CONFIG_COUNT=0 ;;
 esac
-export "GIT_CONFIG_KEY_$GIT_CONFIG_COUNT=core.fsmonitor" "GIT_CONFIG_VALUE_$GIT_CONFIG_COUNT=false"
-GIT_CONFIG_COUNT=$((GIT_CONFIG_COUNT + 1))
-export "GIT_CONFIG_KEY_$GIT_CONFIG_COUNT=safe.bareRepository" "GIT_CONFIG_VALUE_$GIT_CONFIG_COUNT=explicit"
-export GIT_CONFIG_COUNT=$((GIT_CONFIG_COUNT + 1))
+for setting in safe.bareRepository=explicit core.fsmonitor=false core.hooksPath=/dev/null; do
+  export "GIT_CONFIG_KEY_$GIT_CONFIG_COUNT=${setting%%=*}" "GIT_CONFIG_VALUE_$GIT_CONFIG_COUNT=${setting#*=}"
+  GIT_CONFIG_COUNT=$((GIT_CONFIG_COUNT + 1))
+done
+export GIT_CONFIG_COUNT
 
 # --- Which checkout does the commit go to? ---------------------------------
 HOOK_DIR="$(cd "$(dirname "$0")" && pwd)"
