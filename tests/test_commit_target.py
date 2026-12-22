@@ -125,6 +125,13 @@ class CommitTargetTest(unittest.TestCase):
     def test_comments_newlines_and_messages(self):
         self.check("git add -A # note\ngit commit", "session", stages=True)
         self.check("git add -A\ngit commit -m x", "session", stages=True)
+        self.check("git -C ../wt commit -m x  # don't push", "target", "wt")
+        self.check("# don't push yet\ngit -C ../wt commit -m x", "target", "wt")
+        self.check("cd ../wt && git commit -m x  # it's done", "target", "wt")
+        self.check("git status # git -C ../wt commit", "none")
+        self.check("git -C ../wt commit -m 'fix #12' -a # it's", "target", "wt", True)
+        self.check("git -C ../wt commit -m \"# it's\" -a", "target", "wt", True)
+        self.check("echo ${#X} $# a#b && git -C ../wt commit", "target", "wt")
         self.check(HEREDOC, "session")
         self.check(HEREDOC_IN_QUOTES, "session")
         self.check("cd ../wt && " + HEREDOC, "target", "wt")

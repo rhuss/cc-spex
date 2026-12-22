@@ -27,7 +27,7 @@ state_tmp() { mktemp "$(dirname "$STATEFILE")/.fixtures.tmp.XXXXXX"; }
 ensure_state() {
   mkdir -p "$SCRATCH/fixtures"
   STATEFILE="$SCRATCH/fixtures.json"
-  [ -f "$STATEFILE" ] || echo '{"fixtures":[]}' > "$STATEFILE"
+  [ -s "$STATEFILE" ] || echo '{"fixtures":[]}' > "$STATEFILE"
 }
 
 fixture_json() { # name -> the fixture object (compact) or empty
@@ -60,7 +60,9 @@ append_fixture() { # uses globals: name kind tier owner id pid pid_start file lo
         pid_start:(if $pid_start=="" then null else $pid_start end),
         file:(if $file=="" then null else $file end),
         log:$log, started:$started, teardown:$teardown, state:$state}]' \
-     "$STATEFILE" > "$tmp" && mv "$tmp" "$STATEFILE" || { rm -f "$tmp"; return 1; }
+     "$STATEFILE" > "$tmp" \
+    && jq -e --arg name "$name" 'any(.fixtures[]; .name == $name)' "$tmp" >/dev/null 2>&1 \
+    && mv "$tmp" "$STATEFILE" || { rm -f "$tmp"; return 1; }
 }
 
 # True when the PID is alive AND still the process we started: a recorded start

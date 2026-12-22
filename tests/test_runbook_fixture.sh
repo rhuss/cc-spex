@@ -269,6 +269,20 @@ assert_has "names the command" 'podman run -d my\ image sleep 30' "$ERR"
 assert_eq "nothing recorded" "0" "$(recorded)"
 cleanup
 
+echo "=== Test: damaged state file ==="
+stub_setup
+: > "$SCRATCH/fixtures.json"
+stub_start --name empty --kind container -- podman run -d alpine sleep 30
+assert_eq "empty state file: exit 0" "0" "$EXIT"
+assert_eq "empty state file: the fixture is recorded" "1" "$(recorded)"
+cleanup
+stub_setup
+echo '{"fixtures": [' > "$SCRATCH/fixtures.json"
+stub_start --name broken --kind container -- podman run -d alpine sleep 30
+assert_eq "invalid state file: fails" "yes" "$([ "$EXIT" -ne 0 ] && echo yes || echo no)"
+assert_eq "invalid state file: no container left" "no" "$(is_running)"
+cleanup
+
 # ─── Summary ───
 echo ""
 echo "=== Results: $PASS passed, $FAIL failed ==="

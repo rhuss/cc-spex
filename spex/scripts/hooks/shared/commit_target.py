@@ -60,14 +60,41 @@ def _strip_heredocs(command):
     return '\n'.join(kept)
 
 
+def _strip_comments(command):
+    """Remove shell comments. An apostrophe in one is not a quote."""
+    kept = []
+    quote = ''
+    i = 0
+    while i < len(command):
+        char = command[i]
+        if char == '\\' and quote != "'":
+            kept.append(command[i:i + 2])
+            i += 2
+            continue
+        if quote:
+            if char == quote:
+                quote = ''
+        elif char in '\'"':
+            quote = char
+        elif char == '#' and (i == 0 or command[i - 1] in ' \t\r' + PUNCTUATION):
+            end = command.find('\n', i)
+            if end < 0:
+                break
+            i = end
+            continue
+        kept.append(char)
+        i += 1
+    return ''.join(kept)
+
+
 def _segments(command):
     """Split a command into [(words, separator after them)]. Raises ValueError
     when the quotes do not match."""
-    command = _strip_heredocs(command).replace('\\\n', ' ')
+    command = _strip_comments(_strip_heredocs(command)).replace('\\\n', ' ')
     lexer = shlex.shlex(command, posix=True, punctuation_chars=PUNCTUATION)
     lexer.whitespace = ' \t\r'  # a newline separates commands
     lexer.whitespace_split = True
-    lexer.commenters = ''  # the default drops everything after a #
+    lexer.commenters = ''  # comments are gone; the default would drop a newline too
     segments = []
     words = []
     skip_word = False
