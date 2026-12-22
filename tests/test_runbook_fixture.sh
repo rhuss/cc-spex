@@ -166,7 +166,12 @@ case "$1" in
   compose)
     [ "$2" = "-f" ] || exit 1
     case "$4" in
-      up) echo "$3" > "$STUB/running"; [ ! -e "$STUB/break-record" ] || chmod 555 "$SCRATCH" ;;
+      up)
+        [ ! -e "$STUB/up-fails-at-once" ] || exit 1
+        echo "$3" > "$STUB/running"
+        [ ! -e "$STUB/break-record" ] || chmod 555 "$SCRATCH"
+        [ ! -e "$STUB/up-fails" ] || exit 1
+        ;;
       down) [ ! -e "$STUB/stop-fails" ] && [ "$(cat "$STUB/running")" = "$3" ] && rm -f "$STUB/running" ;;
       ps) [ ! -e "$STUB/running" ] || echo c0ffee ;;
     esac
@@ -259,6 +264,19 @@ else
   assert_has "message has the teardown command" 'stop it with: podman compose -f "stack.yml" down' "$ERR"
   cleanup
 fi
+
+echo "=== Test: compose project that starts only in part ==="
+stub_setup up-fails
+stub_start --name stack --kind compose --file stack.yml
+assert_eq "exit 1" "1" "$EXIT"
+assert_has "message says what may still run" \
+  "some services of 'stack' may be running, and they are not recorded; stop them with: podman compose -f \"stack.yml\" down" "$ERR"
+assert_eq "nothing recorded" "0" "$(recorded)"
+cleanup
+stub_setup up-fails-at-once
+stub_start --name stack --kind compose --file stack.yml
+assert_eq "nothing started: only the failure" "1 start: compose up failed (see $SCRATCH/fixtures/stack.log)" "$EXIT $ERR"
+cleanup
 
 echo "=== Test: container command without an id ==="
 stub_setup no-id

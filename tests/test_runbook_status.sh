@@ -453,7 +453,16 @@ locate_rejected "file system root" "/" "."
 ln -s "$OUTSIDE" specs/055-link
 locate_rejected "symlink that points outside" "specs/055-link" "$OUTSIDE"
 locate_rejected "below such a symlink" "specs/055-link/new" "$OUTSIDE/new"
-assert_eq "nothing below the symlink either" "" "$(ls -A "$OUTSIDE")"
+mkdir -p specs/057-inner
+for inner in .walkthrough RUNBOOK.md; do
+  ln -s "$OUTSIDE/new" "specs/057-inner/$inner"
+  RC=0
+  ERR=$("$STATUS" locate specs/057-inner --create 2>&1 >/dev/null) || RC=$?
+  assert_eq "$inner is a symlink to the outside: rejected" \
+    "1 locate: specs/057-inner/$inner is outside the project" "$RC $ERR"
+  rm "specs/057-inner/$inner"
+done
+assert_eq "nothing below the symlinks either" "" "$(ls -A "$OUTSIDE")"
 assert_eq "a missing directory inside the project is fine" "specs/056-new/RUNBOOK.md" \
   "$("$STATUS" locate specs/056-new | jq -r .runbook)"
 assert_eq "relative to a subdirectory" "../specs/054-x/RUNBOOK.md" \

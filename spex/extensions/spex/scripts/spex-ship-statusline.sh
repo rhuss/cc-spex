@@ -204,10 +204,7 @@ read_runbook() { # <runbook file>
       if (!closed || !("status" in header) || !("mode" in header) || !("step_results" in header)) exit
       if (total !~ /^(0|[1-9][0-9]*)$/ || length(total) > 6) exit
       n = split(header["step_results"], results, ",")
-      for (i = 1; i <= n; i++) {
-        if (results[i] == "pending") pending++
-        else if (results[i] !~ /^[ \t]*(passed|failed|skipped|pending)?[ \t]*$/) exit
-      }
+      for (i = 1; i <= n; i++) if (results[i] == "pending") pending++
       print total, pending + 0, header["status"]
     }' 2>/dev/null < "$1" # in this order: also silent when the file is unreadable
 }

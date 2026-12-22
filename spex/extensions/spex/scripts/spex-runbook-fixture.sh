@@ -181,10 +181,15 @@ cmd_start() {
     compose)
       [ -n "$file" ] || die_usage "start: compose kind needs --file <compose-file>"
       require_runtime
-      if ! "$PODMAN" compose -f "$file" up -d >"$log" 2>&1; then
-        echo "start: compose up failed (see $log)" >&2; exit 1
-      fi
       teardown="$PODMAN compose -f \"$file\" down"
+      if ! "$PODMAN" compose -f "$file" up -d >"$log" 2>&1; then
+        echo "start: compose up failed (see $log)" >&2
+        # Not stopped here: the services may have been up before this start.
+        if still_running compose "" "" "" "$file"; then
+          echo "start: some services of '$name' may be running, and they are not recorded; stop them with: $teardown" >&2
+        fi
+        exit 1
+      fi
       ;;
   esac
   # A fixture without a record would run until somebody finds it, so stop it.

@@ -95,6 +95,7 @@ runbook_case "invalid UTF-8 in the body" 3 '---\nstatus: drafted\nmode: light\ns
 runbook_case "unusual separators in a value" 3 '---\nfeature: a\013b\014c\302\205d\342\200\250e\nstatus: drafted\nmode: light\nsteps_total: 3\nstep_results: pending\n---\nbody\n'
 runbook_case "a carriage return inside of a value" 3 '---\nfeature: a\rb\nstatus: drafted\nmode: light\nsteps_total: 3\nstep_results: pending\n---\nbody\n'
 runbook_case "empty values" 3 '---\nstatus: drafted\nmode:\nsteps_total: 3\nstep_results:\n---\nbody\n'
+runbook_case "a result that is not known" 3 '---\nstatus: passed\nmode: light\nsteps_total: 3\nstep_results: passed,done, x\n---\nbody\n'
 runbook_case "no newline at the end" 3 '---\nstatus: drafted\nmode: light\nsteps_total: 3\nstep_results: pending\n---'
 runbook_case "more dashes at the end of the header" 3 '---\nstatus: drafted\nmode: light\nsteps_total: 3\nstep_results: pending\n-----\nbody\n'
 

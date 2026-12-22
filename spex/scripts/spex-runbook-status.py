@@ -340,11 +340,13 @@ def do_locate(args):
         sys.stderr.write("usage: locate <spec-dir> [--create]\n")
         sys.exit(2)
     spec_dir = pos[0].rstrip("/") or "/"
-    if not inside_project(spec_dir):
-        sys.stderr.write("locate: {} is outside the project\n".format(pos[0]))
-        sys.exit(1)
     scratch = os.path.join(spec_dir, ".walkthrough")
     runbook = os.path.join(spec_dir, "RUNBOOK.md")
+    # The last two can be symlinks of their own
+    for path, shown in ((spec_dir, pos[0]), (scratch, scratch), (runbook, runbook)):
+        if not inside_project(path):
+            sys.stderr.write("locate: {} is outside the project\n".format(shown))
+            sys.exit(1)
     detach, relocated = detach_relocation(spec_dir, runbook)
     if relocated:
         runbook = os.path.join(scratch, "RUNBOOK.md")

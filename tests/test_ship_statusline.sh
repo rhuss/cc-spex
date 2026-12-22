@@ -545,6 +545,19 @@ tamper_run '{"mode":"ship","stage":"plan","stage_index":9,"total_stages":8}'
 assert_equals "index above the count: empty" "" "$TAMPER_OUT"
 tamper_run '{"mode":"ship","stage":"plan","stage_index":0,"total_stages":0}'
 assert_equals "count 0: empty" "" "$TAMPER_OUT"
+tamper_run '{"mode":"ship","stage":"plan","stage_index":3,"total_stages":100}'
+assert_equals "count with 3 digits: empty" "" "$TAMPER_OUT"
+tamper_run '{"mode":"ship","stage":"plan","stage_index":100,"total_stages":99}'
+assert_equals "index with 3 digits: empty" "" "$TAMPER_OUT"
+tamper_run '{"mode":"ship","stage":"plan","stage_index":3,"total_stages":99}'
+assert_contains "count with 2 digits is valid" "4/99" "$TAMPER_OUT"
+mkdir -p "$TAMPER_DIR/.claude"
+echo "echo previous line" > "$TAMPER_DIR/.claude/.spex-previous-statusline"
+tamper_run '{"mode":"ship","stage":"plan"}'
+CHAINED="$TAMPER_OUT"
+tamper_run '{"mode":"ship","stage":"plan","stage_index":"08","total_stages":8}'
+assert_equals "an earlier status line behaves as for a missing index" "$CHAINED" "$TAMPER_OUT"
+rm -r "$TAMPER_DIR/.claude"
 tamper_run '{"mode":"ship","stage":"plan"}'
 assert_equals "missing index: empty" "" "$TAMPER_OUT"
 tamper_run '{"mode":"ship","stage":"plan","stage_index":3}'
@@ -630,8 +643,11 @@ rb_hidden() { # <description> <steps_total> <step_results>
 rb_hidden "steps_total is an expression" "$EVIL" pending
 rb_hidden "steps_total is oversized" 99999999999999999999 pending
 rb_hidden "steps_total with a leading zero" 08 pending
-rb_hidden "step_results holds an expression" 3 "passed,$EVIL,pending"
 rb_hidden "more open steps than steps" 1 pending,pending
+rb_write "$RB_FILE" in_progress 3 "passed,$EVIL,pending"
+rb_run "$FLOW_STATE"
+assert_equals "step_results holds an expression: only counted" "$FLOW_LINE WT 2/3" "$RB_OUT"
+assert_equals "step_results holds an expression: nothing was executed" "no" "$([ -e "$RB_DIR/owned" ] && echo yes || echo no)"
 rb_write "$RB_FILE" "$EVIL" 3 pending
 rb_run "$FLOW_STATE"
 assert_equals "status is an expression: segment hidden" "$FLOW_LINE" "$RB_OUT"
