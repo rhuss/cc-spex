@@ -46,3 +46,17 @@ The stub `specify` in `test_init_worktrees_git.sh` learned `version`, a failing 
 ## Full test run
 
 2026-12-22 at 0f805e2 on macOS, `make test JOBS=1`: 33 suites passed, 0 failed, about 20 minutes. These are the 28 safe suites from 95e01b2 (SC-007) and 5 new ones: `test_command_texts`, `test_commit_target`, `test_persistence_model`, `test_run_suites` and `test_runbook_readers`. `make sync-scripts-check` passed. The suites have not been run on Linux.
+
+## Fixes of the code review
+
+The review of the finished branch changed more code. The commits belong to these inbox names:
+
+| Commit | Inbox names |
+|---|---|
+| f93ac41, 6168261, c3680c1 | custom-branch-repair-gap |
+| 2188d3c | aggregate-test-target-in-ci |
+| 8b091ef, cd991e3 | hook-project-script-fallback, hook-commit-target-cwd, fingerprint-algorithm-version |
+| 48733e0, 942d9b8 | legacy-init-path-errors, apply-before-persist-window, operationalize-converge-hook-skip |
+| 518044c, a96b976 | shared-frontmatter-parser, preserve-path-containment-guard, fixture-start-record-atomicity |
+
+Details are in REVIEW-CODE.md and review-findings.md.

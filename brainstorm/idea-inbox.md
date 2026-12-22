@@ -147,3 +147,57 @@ _Review-related ideas (goal-alignment-skip-behavior, spec-completeness, platform
 - **Summary**: The OpenCode plugin does not find its gate scripts in a normal project, and runs the project's own scripts in a repository that has a `spex/` directory.
 
 > `findSharedDir` in `spex/scripts/adapters/opencode/spex-plugin.ts` reads a `plugin_root` setting that nothing writes, then looks for `./spex` and `../spex`. Without a match, no gate runs. With one, a cloned repository can bring its own gate scripts, the same problem that `repository-source-trust` had in `$cc-spex-init`. Setup could write the path of the installed source next to the plugin instead.
+
+### codex-failed-setup-restore
+
+- **Source**: deep-review
+- **Date**: 2026-12-22
+- **Reference**: 063-idea-inbox-hardening
+- **Summary**: When an extension cannot be installed, `spex-init.sh` disables the extensions again that the workflow had enabled until then. `$cc-spex-init` runs the same workflow through `bootstrap.sh` without that step.
+
+> Move `restore_after_failed_setup` into a script of its own and call it from both. `bootstrap.sh` also has to delete an old `.registry.before` before it starts, and an interrupted `spex-init.sh` could use a leftover copy instead of deleting it.
+
+### persist-request-failure-ignored
+
+- **Source**: deep-review
+- **Date**: 2026-12-22
+- **Reference**: 063-idea-inbox-hardening
+- **Summary**: The `persist-request` step in `spex/setup.yml` prints "Saved requested setup" and `ok` even when `spex-setup-profile.py persist` failed.
+
+> The next refresh then applies the old selection. Check both halves of the pipeline and stop with an error.
+
+### previous-statusline-from-repository
+
+- **Source**: deep-review
+- **Date**: 2026-12-22
+- **Reference**: 063-idea-inbox-hardening
+- **Summary**: The status line runs the content of `.claude/.spex-previous-statusline` with `bash -c` on every refresh, and setup keeps a file that is already there, so a cloned repository can bring its own.
+
+> It takes a user who clones the repository and runs `/spex:init`. This is the same class of problem as `repository-source-trust`. Store the earlier command outside of the repository content, for example in the git directory, or ignore a file that git tracks.
+
+### fixture-record-validation
+
+- **Source**: deep-review
+- **Date**: 2026-12-22
+- **Reference**: 063-idea-inbox-hardening
+- **Summary**: `spex-runbook-fixture.sh` uses `pid` and `id` from `fixtures.json` without checking them, and `stop` records `stopped` even when the fixture still runs.
+
+> A record with pid `-1` signals every process of the user, and an id of `--all` stops every container. Accept only plain values, treat a process without a start time as not ours, and use `still_running` after a stop.
+
+### statusline-field-handling
+
+- **Source**: deep-review
+- **Date**: 2026-12-22
+- **Reference**: 063-idea-inbox-hardening
+- **Summary**: In the status line, the stage name is part of a printf format string outside of banner mode, and flow mode splits its state fields at `|` while ship and watch mode use the safer `state_fields`.
+
+> A tampered state file can flood the terminal or send escape sequences. No code runs. Apply the check of banner mode in every mode, and let `render_flow` use `state_fields`.
+
+### adapter-gate-time-limits
+
+- **Source**: deep-review
+- **Date**: 2026-12-22
+- **Reference**: 063-idea-inbox-hardening
+- **Summary**: The Codex and OpenCode adapters give the whole `verify-gate.sh` 5 seconds and allow the commit silently after that. The Claude Code hook limits only the record check and reminds on a timeout.
+
+> In a large repository the harnesses give different answers. Put the limit into `verify-gate.sh`, treat a timeout as not verified, and print fingerprint and version in one call to save a Python start.
