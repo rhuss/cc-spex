@@ -1410,15 +1410,47 @@ for action in finalize adopt; do
   echo "Test: $action can be repeated after a conflict with the default branch"
   misplaced_exact my-topic
   echo "from the branch" > "$REPO/README.md"
+  # The project tracks feature.json, with the pointer of an earlier feature
+  echo '{"feature_directory": "specs/001-first"}' > "$REPO/.specify/feature.json"
+  git -C "$REPO" add -f .specify/feature.json
   git -C "$REPO" commit -qam "change README"
+  echo '{"feature_directory": "specs/my-topic"}' > "$REPO/.specify/feature.json"
   echo "not committed" > "$REPO/README.md"
   run_wt "$REPO" "$action"
   assert_eq "exit code" "1" "$RC"
   assert_contains "says how to go on" "Resolve the conflict and retry" "$OUT"
   assert_file "the prepared worktree is still there" "$WT/.specify/.spex-state"
+  assert_eq "main still points to the feature" "specs/my-topic" "$(jq -r .feature_directory "$REPO/.specify/feature.json")"
   git -C "$REPO" checkout -q -- README.md
   run_wt "$REPO" "$action"
   assert_moved my-topic "$WORD"
+  assert_eq "the worktree points to the feature" "specs/my-topic" "$(jq -r .feature_directory "$WT/.specify/feature.json")"
+
+  echo "Test: $action can be repeated when the prepared worktree could not be removed"
+  misplaced_exact my-topic
+  echo '{"mode": "flow", "feature_branch": "my-topic"}' > "$REPO/.specify/.spex-state"
+  git -C "$REPO" worktree lock "$WT"
+  run_wt "$REPO" "$action"
+  assert_eq "exit code" "1" "$RC"
+  assert_contains "says what failed" "ERROR: could not remove the unused prepared worktree $WT" "$OUT"
+  assert_eq "main is back on the branch" "my-topic" "$(main_head)"
+  assert_eq "the state of the main checkout is unchanged" "flow" "$(jq -r .mode "$REPO/.specify/.spex-state")"
+  assert_eq "the state of the prepared worktree too" "ship" "$(jq -r .mode "$WT/.specify/.spex-state")"
+  assert_no_file "no backup left" "$REPO/.specify/.spex-state.bak-my-topic"
+  git -C "$REPO" worktree unlock "$WT"
+  run_wt "$REPO" "$action"
+  assert_moved my-topic "$WORD"
+
+  echo "Test: $action says how to go on when the new worktree cannot be created"
+  misplaced_exact my-topic
+  mkdir -p "$REPO/.git/hooks"
+  printf '#!/bin/sh\ncase "$(git rev-parse --git-dir)" in */worktrees/*) exit 1 ;; esac\n' > "$REPO/.git/hooks/post-checkout"
+  chmod +x "$REPO/.git/hooks/post-checkout"
+  run_wt "$REPO" "$action"
+  assert_eq "exit code" "1" "$RC"
+  assert_contains "names the command" "git worktree add '$WT' 'my-topic'" "$OUT"
+  assert_eq "the state is in the main checkout" "ship" "$(jq -r .mode "$REPO/.specify/.spex-state")"
+  assert_eq "the spec is on the branch" "# topic" "$(git -C "$REPO" show my-topic:specs/my-topic/spec.md)"
 
   echo "Test: $action changes nothing when the prepared worktree has changes"
   misplaced_exact my-topic

@@ -901,10 +901,8 @@ finalize_from_main() {
       # checkout's copy is kept as a backup. Any other state may belong to
       # another session, and removing the worktree would delete this run's
       # only copy, so stop.
-      if jq -e --arg b "$branch" '.mode == "flow" and ((.feature_branch // "") == "" or .feature_branch == $b)' \
+      if ! jq -e --arg b "$branch" '.mode == "flow" and ((.feature_branch // "") == "" or .feature_branch == $b)' \
            "$root/$STATE_REL" >/dev/null 2>&1; then
-        : # replace_prepared_worktree backs it up
-      else
         echo "WORKTREE_SKIPPED reason=prepared-worktree-exists"
         echo "WARNING: $action ran in the main checkout on '$branch'. The worktree prepared for it at $own_path holds this run's $STATE_REL, and the main checkout has a different one. Nothing was changed."
         echo "Decide which state belongs to this feature, remove the other, then run $action again."
@@ -1117,13 +1115,15 @@ cmd_repair() {
 #
 # ADOPT_REPLACES: set by finalize_from_main to the unused worktree that was
 # prepared for this branch, whatever the branch name looks like. It is removed
-# only after everything that can fail for a reason in the project (a commit
-# hook, a conflict) went well: its marker is what makes a retry possible.
+# only after the spec commit and the switch to the default branch went well:
+# its marker is what makes a retry possible.
 ADOPT_REPLACES=""
 
 # replace_prepared_worktree <root> <branch>: hand the state of the unused
 # worktree back to the main checkout and remove the worktree. Prints an error
-# and returns 1 on failure.
+# and returns 1 on failure, with everything as it was. The state in the main
+# checkout is the only copy until the new worktree exists, so it is not
+# redundant although adopt_impl has read the state already.
 replace_prepared_worktree() {
   local root="$1" branch="$2" own="$ADOPT_REPLACES" backup=""
   if [ -f "$own/$STATE_REL" ]; then
@@ -1209,26 +1209,33 @@ Assisted-By: 🤖 Claude Code" -- "$spec_dir") || die "committing $spec_dir to $
   # feature's pointer over to the default branch as an uncommitted change.
   # Reset it only when it holds exactly this feature's pointer; the value is
   # written into the worktree below.
-  local fj_rel=".specify/feature.json" fj_val=""
+  local fj_rel=".specify/feature.json" fj_val="" fj_content=""
   if (cd "$root" && git ls-files --error-unmatch -- "$fj_rel" >/dev/null 2>&1) &&
      ! (cd "$root" && git diff --quiet HEAD -- "$fj_rel"); then
     fj_val=$(jq -r '.feature_directory // empty' "$root/$fj_rel" 2>/dev/null || true)
     fj_val="${fj_val%/}"
     fj_val="${fj_val#"$root"/}"
     if [ "$fj_val" = "$spec_dir" ]; then
-      # Reset index and working tree (the pointer may be staged too).
+      # Reset index and working tree (the pointer may be staged too). A
+      # failure below writes it back, so a retry finds the same feature.
+      fj_content=$(cat "$root/$fj_rel")
       (cd "$root" && git checkout -q HEAD -- "$fj_rel") || true
     fi
   fi
 
   if ! git checkout -q "$default" >&2; then
+    [ -z "$fj_content" ] || printf '%s\n' "$fj_content" > "$root/$fj_rel"
     echo "ERROR: could not switch the main checkout back to $default" >&2
     echo "The repository remains on branch $branch. Resolve the conflict and retry." >&2
     exit 1
   fi
 
   if [ -n "$ADOPT_REPLACES" ] && ! replace_prepared_worktree "$root" "$branch"; then
-    git checkout -q "$branch" >&2 || echo "The main checkout is on $default now." >&2
+    if git checkout -q "$branch" >&2; then
+      [ -z "$fj_content" ] || printf '%s\n' "$fj_content" > "$root/$fj_rel"
+    else
+      echo "The main checkout is on $default now." >&2
+    fi
     exit 1
   fi
 
@@ -1237,6 +1244,12 @@ Assisted-By: 🤖 Claude Code" -- "$spec_dir") || die "committing $spec_dir to $
     remove_partial_worktree "$path"
     echo "ERROR: failed to create worktree at $path" >&2
     echo "The repository is on $default. The feature branch $branch still exists." >&2
+    if [ -n "$ADOPT_REPLACES" ]; then
+      # finalize and adopt cannot repeat this: the marker is gone
+      echo "The unused worktree that was prepared for it is removed. To go on, fix the cause, then run in $root:" >&2
+      echo "  git worktree add '$path' '$branch'" >&2
+      echo "Then run spex-worktree.sh repair in the new worktree and move $root/$STATE_REL (if there is one) to $path/$STATE_REL." >&2
+    fi
     exit 1
   fi
   if ! copy_config "$root" "$path"; then
