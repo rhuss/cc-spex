@@ -120,4 +120,4 @@ These are raw counts per reviewer. The severity table is after deduplication. De
 
 **Post-fix spec coverage:** 35/35 requirements verified.
 
-**Tests after the fixes:** all 33 suites passed, one at a time, spread over the fix rounds (table in review-findings.md). `make test` was not run as a whole on the final commit. `make sync-scripts-check` passed.
+**Tests after the fixes:** all 33 suites passed, one at a time, spread over the fix rounds (table in review-findings.md). After the review, `make test JOBS=1` ran as a whole on 71357ee, the last commit with code: 33 suites passed, 0 failed. `make sync-scripts-check` passed.
