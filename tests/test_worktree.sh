@@ -1344,6 +1344,16 @@ assert_no_file "nothing copied" "$TMPROOT/wt/.specify/extensions.yml"
 # Exact branch names (spec 063 FR-017, FR-018)
 # ===========================================================================
 
+# track_old_pointer: the project tracks feature.json, with the pointer of an
+# earlier feature. The change to specs/my-topic is not committed.
+track_old_pointer() {
+  echo '{"feature_directory": "specs/001-first"}' > "$REPO/.specify/feature.json"
+  git -C "$REPO" add -f .specify/feature.json
+  git -C "$REPO" commit -qm "track feature.json" -- .specify/feature.json
+  echo '{"feature_directory": "specs/my-topic"}' > "$REPO/.specify/feature.json"
+}
+pointer() { jq -r .feature_directory "$1/.specify/feature.json"; }
+
 # misplaced_exact <branch>: prepare a worktree for exactly <branch>, then check
 # the branch out in the main checkout, as after a working-directory reset.
 # Sets WT to the prepared worktree, which holds the run's ship state.
@@ -1410,24 +1420,22 @@ for action in finalize adopt; do
   echo "Test: $action can be repeated after a conflict with the default branch"
   misplaced_exact my-topic
   echo "from the branch" > "$REPO/README.md"
-  # The project tracks feature.json, with the pointer of an earlier feature
-  echo '{"feature_directory": "specs/001-first"}' > "$REPO/.specify/feature.json"
-  git -C "$REPO" add -f .specify/feature.json
-  git -C "$REPO" commit -qam "change README"
-  echo '{"feature_directory": "specs/my-topic"}' > "$REPO/.specify/feature.json"
+  git -C "$REPO" commit -qm "change README" -- README.md
+  track_old_pointer
   echo "not committed" > "$REPO/README.md"
   run_wt "$REPO" "$action"
   assert_eq "exit code" "1" "$RC"
   assert_contains "says how to go on" "Resolve the conflict and retry" "$OUT"
   assert_file "the prepared worktree is still there" "$WT/.specify/.spex-state"
-  assert_eq "main still points to the feature" "specs/my-topic" "$(jq -r .feature_directory "$REPO/.specify/feature.json")"
+  assert_eq "main still points to the feature" "specs/my-topic" "$(pointer "$REPO")"
   git -C "$REPO" checkout -q -- README.md
   run_wt "$REPO" "$action"
   assert_moved my-topic "$WORD"
-  assert_eq "the worktree points to the feature" "specs/my-topic" "$(jq -r .feature_directory "$WT/.specify/feature.json")"
+  assert_eq "the worktree points to the feature" "specs/my-topic" "$(pointer "$WT")"
 
   echo "Test: $action can be repeated when the prepared worktree could not be removed"
   misplaced_exact my-topic
+  track_old_pointer
   echo '{"mode": "flow", "feature_branch": "my-topic"}' > "$REPO/.specify/.spex-state"
   git -C "$REPO" worktree lock "$WT"
   run_wt "$REPO" "$action"
@@ -1437,12 +1445,15 @@ for action in finalize adopt; do
   assert_eq "the state of the main checkout is unchanged" "flow" "$(jq -r .mode "$REPO/.specify/.spex-state")"
   assert_eq "the state of the prepared worktree too" "ship" "$(jq -r .mode "$WT/.specify/.spex-state")"
   assert_no_file "no backup left" "$REPO/.specify/.spex-state.bak-my-topic"
+  assert_eq "main still points to the feature" "specs/my-topic" "$(pointer "$REPO")"
   git -C "$REPO" worktree unlock "$WT"
   run_wt "$REPO" "$action"
   assert_moved my-topic "$WORD"
+  assert_eq "the worktree points to the feature" "specs/my-topic" "$(pointer "$WT")"
 
   echo "Test: $action says how to go on when the new worktree cannot be created"
   misplaced_exact my-topic
+  track_old_pointer
   mkdir -p "$REPO/.git/hooks"
   printf '#!/bin/sh\ncase "$(git rev-parse --git-dir)" in */worktrees/*) exit 1 ;; esac\n' > "$REPO/.git/hooks/post-checkout"
   chmod +x "$REPO/.git/hooks/post-checkout"
@@ -1451,6 +1462,11 @@ for action in finalize adopt; do
   assert_contains "names the command" "git worktree add '$WT' 'my-topic'" "$OUT"
   assert_eq "the state is in the main checkout" "ship" "$(jq -r .mode "$REPO/.specify/.spex-state")"
   assert_eq "the spec is on the branch" "# topic" "$(git -C "$REPO" show my-topic:specs/my-topic/spec.md)"
+  rm "$REPO/.git/hooks/post-checkout"
+  (cd "$REPO" && bash -c "$(printf '%s\n' "$OUT" | sed -n 's/^  //p')") >/dev/null 2>&1
+  assert_eq "the printed commands create the worktree" "my-topic" "$(wt_head "$WT")"
+  assert_eq "with the pointer" "specs/my-topic" "$(pointer "$WT")"
+  assert_eq "and with the state" "ship" "$(jq -r .mode "$WT/.specify/.spex-state")"
 
   echo "Test: $action changes nothing when the prepared worktree has changes"
   misplaced_exact my-topic

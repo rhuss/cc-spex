@@ -1248,7 +1248,10 @@ Assisted-By: 🤖 Claude Code" -- "$spec_dir") || die "committing $spec_dir to $
       # finalize and adopt cannot repeat this: the marker is gone
       echo "The unused worktree that was prepared for it is removed. To go on, fix the cause, then run in $root:" >&2
       echo "  git worktree add '$path' '$branch'" >&2
-      echo "Then run spex-worktree.sh repair in the new worktree and move $root/$STATE_REL (if there is one) to $path/$STATE_REL." >&2
+      echo "  mkdir -p '$path/.specify'" >&2
+      echo "  echo '{\"feature_directory\": \"$spec_dir\"}' > '$path/.specify/feature.json'" >&2
+      [ ! -f "$root/$STATE_REL" ] || echo "  mv '$root/$STATE_REL' '$path/$STATE_REL'" >&2
+      echo "Then run spex-worktree.sh repair in the new worktree, or /spex:init when it reports no-extensions-declared." >&2
     fi
     exit 1
   fi
