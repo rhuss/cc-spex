@@ -93,14 +93,15 @@ The per-resolution cascade is defined in "Resolution cascade" below, and the ful
 
 ### Persistence model
 
-Before applying the cascade, determine the project's **persistence model** from the constitution (`.specify/memory/constitution.md`). Look for a line of the form `Persistence model: <value>`, matched **leniently** (FR-019):
+Before applying the cascade, read the project's **persistence model** from the constitution (FR-019):
 
-- case-insensitive for both the `Persistence model:` label and its value;
-- an internal hyphen and a space are equivalent within the value, so `living-spec` and `living spec` both match;
-- a leading Markdown list marker (`-`, `*`, `+`) and surrounding whitespace are tolerated;
-- the line may appear anywhere in the file; the **first** matching line wins.
+```bash
+.specify/extensions/spex/scripts/spex-persistence-model.sh
+```
 
-Recognized values: `flow-back`, `flow-forward`, `living-spec`. When no such line exists, or its value is not one of these three, the model counts as **not declared**: flow-back applies, and evolve states **once** that the project can declare a persistence model with a `Persistence model:` line in its constitution.
+It prints `flow-back`, `flow-forward`, `living-spec` or `not-declared`. Use its answer, and do not search the constitution yourself: the model may also be mentioned in prose or in examples. The script accepts a line `Persistence model: <value>` in any letter case, with a hyphen or a space in the value, with a list marker and with emphasis. The first such line outside of code blocks wins.
+
+With `not-declared` (no such line, or an unknown value), flow-back applies, and evolve states **once** that the project can declare a persistence model with a `Persistence model:` line in its constitution.
 
 Apply the model:
 
@@ -357,9 +358,23 @@ When converge appends a `## Phase N: Convergence` section, follow this sequence 
 2. **Confirm once.** After implementation, run `/speckit-converge` once more with the same FR-012 guidance.
 3. **Report and stop.** Report a converged result, or list the remaining gaps converge still reports. Do **NOT** loop further on your own (FR-014).
 
+**Started from a code review.** When a code review (`/speckit-spex-gates-review-code` or `/speckit-spex-deep-review-run`) started this evolve session, the `after_implement` hooks of step 1 would start a second review inside the first one. Mark the implementation run, so these reviews are skipped. Right before `/speckit-implement`:
+
+```bash
+.specify/extensions/spex/scripts/spex-flow-state.sh nested-implement begin
+```
+
+Right after it, **also when the implementation failed or was stopped**, and before the confirming converge run:
+
+```bash
+.specify/extensions/spex/scripts/spex-flow-state.sh nested-implement end
+```
+
+Then return to the outer review, which decides about the gate. Never set the marker when anything else started evolve: the review after such an implementation has to run.
+
 **`unrequested` tasks (FR-015).** Converge tags each appended task with a gap type: `missing`, `partial`, `contradicts`, or `unrequested`. `unrequested` tasks describe code the spec never asked for, so removing or keeping that code is a judgment call. Present every `unrequested` task to the user before implementation acts on it. Inside an autonomous ship run, `unrequested` tasks MUST pause the pipeline at **every** oversight level (`smart`, `never`, and `always`); do not auto-resolve them.
 
-**Pipeline containment (FR-017).** When evolve runs inside an active ship pipeline (triggered from the review-code stage; detected by `.specify/.spex-state` present with `status: running`), the converge → implement → confirming-converge sequence runs **within** the review-code stage. It counts against that stage's existing retry limit and adds no new pipeline stage. The `/speckit-implement` evolve invokes here MUST run in pipeline mode and skip its `after_implement` hooks (review-code, deep-review), so the review-code stage is not re-entered recursively. This implement path applies **only** when evolve was triggered by the review-code stage itself. A `status: running` state alone does NOT select it: verify and finish also run with `.specify/.spex-state` present and `status: running`, so when the trigger is verify or finish the FR-016 path below takes precedence and evolve does not implement. The trigger (which command invoked evolve), not the state flag alone, selects the branch.
+**Pipeline containment (FR-017).** When evolve runs inside an active ship pipeline (triggered from the review-code stage; detected by `.specify/.spex-state` present with `status: running`), the converge → implement → confirming-converge sequence runs **within** the review-code stage. It counts against that stage's existing retry limit and adds no new pipeline stage. The `/speckit-implement` evolve invokes here MUST run in pipeline mode and skip its `after_implement` hooks (review-code, deep-review), so the review-code stage is not re-entered recursively. The marker from "Started from a code review" makes sure of that, so set and remove it here as well. This implement path applies **only** when evolve was triggered by the review-code stage itself. A `status: running` state alone does NOT select it: verify and finish also run with `.specify/.spex-state` present and `status: running`, so when the trigger is verify or finish the FR-016 path below takes precedence and evolve does not implement. The trigger (which command invoked evolve), not the state flag alone, selects the branch.
 
 **Triggered by verify or finish (FR-016, precedence over FR-014).** When evolve was triggered by verify or finish and converge appended tasks, do **NOT** run the implement-and-reconfirm sequence above. Instead: verify MUST NOT pass, finish MUST stop before squash or merge, and evolve MUST NOT start implementation. Tell the user to implement the appended tasks and re-run verify or finish.
 

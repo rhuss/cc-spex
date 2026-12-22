@@ -1415,6 +1415,13 @@ for action in finalize adopt; do
   assert_file "the prepared worktree is still there" "$WT"
 done
 
+echo "Test: prepare does not copy the nested implementation marker (spec 063 FR-019)"
+make_repo
+date +%s > "$REPO/.specify/.spex-nested-state"
+run_wt "$REPO" prepare --short-name x --description "Add x"
+assert_file "precondition: the configuration was copied" "$(status_field path)/.specify/memory/constitution.md"
+assert_no_file "no marker in the new worktree" "$(status_field path)/.specify/.spex-nested-state"
+
 echo "Test: a provisional worktree does not change adopt"
 make_repo
 run_wt "$REPO" prepare --short-name x --description "Add x"

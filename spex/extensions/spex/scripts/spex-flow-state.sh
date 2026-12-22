@@ -9,7 +9,10 @@
 #   spex-flow-state.sh implemented                # Mark implementation complete
 #   spex-flow-state.sh gate <name>                # Mark quality gate passed
 #   spex-flow-state.sh invalidate                 # Reset clarify + review gates (after a spec amendment)
-#   spex-flow-state.sh cleanup                    # Remove state file
+#   spex-flow-state.sh cleanup                    # Remove state file and nested marker
+#   spex-flow-state.sh nested-implement begin     # Evolve starts an implementation inside a review
+#   spex-flow-state.sh nested-implement active    # Exit 0 and a message while it runs, else exit 1
+#   spex-flow-state.sh nested-implement end       # It ended, or the marker is a leftover
 #
 # Gate actions output confirmation to stdout; other actions are silent unless an error occurs.
 # Must be run from the project root.
@@ -17,6 +20,14 @@
 set -euo pipefail
 
 STATE_FILE="${SHIP_STATE_FILE:-.specify/.spex-state}"
+
+# Marker of an implementation run that evolve started inside a code review. It
+# holds the start time in epoch seconds. The review hooks of that run are
+# skipped while it is there, so the review does not call itself. The name
+# matches the `/.*-state*` pattern that spex-worktree.sh excludes when it copies
+# the configuration, so the marker never reaches another worktree.
+NESTED_FILE="$(dirname "$STATE_FILE")/.spex-nested-state"
+NESTED_MAX_AGE=7200 # seconds; a leftover of an interrupted run expires
 
 is_flow() {
   [ -f "$STATE_FILE" ] && jq -e '.mode == "flow"' "$STATE_FILE" >/dev/null 2>&1
@@ -159,7 +170,39 @@ do_invalidate() {
 }
 
 do_cleanup() {
-  rm -f "$STATE_FILE"
+  rm -f "$STATE_FILE" "$NESTED_FILE"
+}
+
+nested_active() {
+  local started now
+  started=$(head -n 1 "$NESTED_FILE" 2>/dev/null) || return 1
+  # A plain number only: anything else must not reach the arithmetic below
+  case "$started" in
+    ''|*[!0123456789]*|0*) return 1 ;;
+  esac
+  [ "${#started}" -le 12 ] || return 1
+  now=$(date +%s)
+  [ "$started" -le "$now" ] && [ $((now - started)) -le "$NESTED_MAX_AGE" ]
+}
+
+do_nested_implement() {
+  case "${1:-}" in
+    begin)
+      mkdir -p "$(dirname "$NESTED_FILE")"
+      date +%s > "$NESTED_FILE"
+      ;;
+    active)
+      nested_active || exit 1
+      echo "Review skipped: evolve is running an implementation inside a code review. If that run was interrupted, clear the marker with /speckit-spex-clear or: bash $0 nested-implement end"
+      ;;
+    end)
+      rm -f "$NESTED_FILE"
+      ;;
+    *)
+      echo "Usage: spex-flow-state.sh nested-implement {begin|active|end}" >&2
+      exit 2
+      ;;
+  esac
 }
 
 case "${1:-}" in
@@ -187,8 +230,12 @@ case "${1:-}" in
   cleanup)
     do_cleanup
     ;;
+  nested-implement)
+    shift
+    do_nested_implement "${1:-}"
+    ;;
   *)
-    echo "Usage: spex-flow-state.sh {create|running|clarified|implemented|gate|invalidate|cleanup}" >&2
+    echo "Usage: spex-flow-state.sh {create|running|clarified|implemented|gate|invalidate|cleanup|nested-implement}" >&2
     exit 2
     ;;
 esac

@@ -121,6 +121,12 @@ def do_create(args):
         print("ERROR: Brainstorm file required", file=sys.stderr)
         sys.exit(2)
     idx = stage_index(start_stage)
+    # A marker left behind by an interrupted evolve run would let this pipeline
+    # skip its code review (spex-flow-state.sh nested-implement).
+    try:
+        os.remove(os.path.join(os.path.dirname(STATE_FILE), ".spex-nested-state"))
+    except OSError:
+        pass
     write_state(start_stage, idx, "running", ask, now_iso(), brainstorm)
     print("CREATED stage={} index={} ask={}".format(start_stage, idx, ask))
 

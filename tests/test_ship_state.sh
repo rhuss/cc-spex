@@ -242,6 +242,17 @@ assert_eq "resumed after fail: no suffix in banner" "🧬 ship 🔬 review-spec 
 assert_eq "resumed after fail: no suffix in plan" "0" "$(printf '%s' "$P_PLAN" | grep -c '(paused)\|(failed)' || true)"
 cleanup
 
+echo "Test: a leftover nested implementation marker (spec 063 FR-021)"
+setup
+NESTED="$TMPDIR/.specify/.spex-nested-state"
+date +%s > "$NESTED"
+python3 "$SHIP_STATE" resume >/dev/null
+assert_eq "resume keeps it: the prompt hook resumes during a nested run" "there" "$([ -e "$NESTED" ] && echo there || echo gone)"
+(cd "$TMPDIR" && python3 "$SHIP_STATE" create brainstorm/01-x.md >/dev/null)
+assert_eq "a new pipeline removes it" "gone" "$([ -e "$NESTED" ] && echo there || echo gone)"
+assert_eq "the new pipeline has its state" "specify" "$(field stage)"
+cleanup
+
 echo ""
 echo "Results: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

@@ -95,9 +95,11 @@ CLEAR_BLOCK=$(section "$CLEAR" "## Execution" | code_block)
 echo '{}' > "$WORK/clear/.specify/.spex-state"
 echo '{}' > "$WORK/clear/.git/spex-verified.json"
 echo 'x' > "$WORK/clear/.git/spex-verify-start"
+echo '1' > "$WORK/clear/.specify/.spex-nested-state"
 GIT_BEFORE=$(find "$WORK/clear/.git" | sort)
 (cd "$WORK/clear" && env -u SHIP_STATE_FILE bash -c "$CLEAR_BLOCK") >/dev/null 2>&1 || true
 assert_eq "the state file is gone" "gone" "$([ -e "$WORK/clear/.specify/.spex-state" ] && echo there || echo gone)"
+assert_eq "the nested implementation marker is gone (063 FR-021)" "gone" "$([ -e "$WORK/clear/.specify/.spex-nested-state" ] && echo there || echo gone)"
 assert_eq "the git directory is unchanged" "$GIT_BEFORE" "$(find "$WORK/clear/.git" | sort)"
 for word in "spex-verif" ".git/" "git-dir" "git-path" "spex-verify-record"; do
   assert_lacks "clear does not mention $word" "$(cat "$CLEAR")" "$word"
@@ -129,6 +131,50 @@ assert_eq "worktree prepared for this name" "yes" "$(prepared_for my-topic)"
 assert_eq "worktree prepared for a longer name" "no" "$(prepared_for my-top)"
 assert_has "it does not stop at the worktree check" "$ENSURE_2" "Skip Step 3 and continue with Step 4"
 assert_has "adopt explains the case" "$(section "$MANAGE" "## Action: Adopt")" "prepared for exactly this branch name"
+
+echo "=== Nested reviews are skipped, real ones never (063 FR-019, FR-020) ==="
+EVOLVE="$EXT/spex/commands/speckit.spex.evolve.md"
+SHIP="$EXT/spex/commands/speckit.spex.ship.md"
+guard_case() { # extension file
+  local guard block dir="$WORK/guard-$1" first_guard first_flow
+  guard=$(section "$2" "## Nested Run Guard (first step)")
+  block=$(printf '%s\n' "$guard" | code_block)
+  mkdir -p "$dir/.specify/extensions/$1/scripts"
+  assert_eq "$1: silent when the script is missing" "" "$(cd "$dir" && bash -c "$block" 2>&1)"
+  cp "$REPO_ROOT/spex/scripts/spex-flow-state.sh" "$dir/.specify/extensions/$1/scripts/"
+  assert_eq "$1: silent without a marker" "" "$(cd "$dir" && env -u SHIP_STATE_FILE bash -c "$block" 2>&1)"
+  date +%s > "$dir/.specify/.spex-nested-state"
+  assert_has "$1: prints the message with a marker" \
+    "$(cd "$dir" && env -u SHIP_STATE_FILE bash -c "$block" 2>&1)" "Review skipped: "
+  assert_has "$1: then stops" "$guard" 'print that line and **stop**'
+  assert_has "$1: marks no gate" "$guard" "do not mark any gate as passed"
+  first_guard=$(line_of "$2" "nested-implement active")
+  first_flow=$(awk '/"\$FLOW_STATE" (implemented|running|gate|clarified|create)/ { print NR; exit }' "$2")
+  assert_eq "$1: the check comes before the first flow state update" "yes" \
+    "$([ "$first_guard" -lt "$first_flow" ] && echo yes || echo no)"
+  assert_eq "$1: the check is in the first section" "## Nested Run Guard (first step)" \
+    "$(awk '/^## / { print; exit }' "$2")"
+}
+guard_case spex-gates "$REVIEW_CODE"
+guard_case spex-deep-review "$DEEP_REVIEW"
+
+NESTED=$(section "$EVOLVE" "#### After converge appends tasks")
+assert_has "evolve begins the marker for a run from a code review" \
+  "$(printf '%s\n' "$NESTED" | code_block 1)" "spex-flow-state.sh nested-implement begin"
+assert_has "evolve ends the marker" \
+  "$(printf '%s\n' "$NESTED" | code_block 2)" "spex-flow-state.sh nested-implement end"
+assert_has "also when the implementation failed" "$NESTED" "also when the implementation failed"
+assert_has "only for a code review" "$NESTED" "Never set the marker when anything else started evolve"
+
+echo "=== Ship never finishes without a review (063 FR-020, FR-021) ==="
+STAGE_7=$(section "$SHIP" "### Stage 7: Review Code (Forked Subagent)")
+assert_has "--resume removes a leftover marker" "$(section "$SHIP" "## Resume Logic")" "spex-flow-state.sh nested-implement end"
+assert_has "stage 7 removes it before the review starts" "${STAGE_7%%spawn-worker*}" "spex-flow-state.sh nested-implement end"
+assert_has "a skipped review counts as not reviewed" "$STAGE_7" "A skipped review is not a review."
+assert_has "it is repeated within the retry limit" "$STAGE_7" "limit of 2 retries"
+
+assert_has "evolve reads the persistence model through the script (063 FR-022)" \
+  "$(section "$EVOLVE" "### Persistence model" | code_block)" "scripts/spex-persistence-model.sh"
 
 echo ""
 echo "=== Results: $PASS passed, $FAIL failed ==="

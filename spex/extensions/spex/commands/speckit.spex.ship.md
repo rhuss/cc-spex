@@ -355,6 +355,11 @@ When `--resume` is set:
    ```
    The output confirms `RESUMED stage=<stage> index=<N> ask=<level>`. Use the `ask` value from this output (not the one read in step 2) for the rest of the run. If the script fails (e.g., invalid level), **STOP** and report the error.
 
+7. Remove a marker that an interrupted evolve run may have left behind. It would make the code review skip itself:
+   ```bash
+   .specify/extensions/spex/scripts/spex-flow-state.sh nested-implement end
+   ```
+
 ## Start-From Logic
 
 When `--start-from <stage>` is set:
@@ -791,6 +796,11 @@ This stage runs in an isolated subagent so the reviewer has no implementation co
    FEATURE_DIR=$(echo "$PREREQS" | jq -r '.FEATURE_DIR')
    ```
 
+   Then remove a leftover marker of an interrupted evolve run, so the review cannot be skipped:
+   ```bash
+   .specify/extensions/spex/scripts/spex-flow-state.sh nested-implement end
+   ```
+
 2. {harness:spawn-worker}. Do NOT pass external tool settings in the prompt. The deep-review skill reads its own config file (`deep-review-config.yml`) and determines which tools to run. Only pass explicit `--no-*` CLI flags if the user provided them at ship invocation time.
 
    ```
@@ -822,6 +832,8 @@ This stage runs in an isolated subagent so the reviewer has no implementation co
    ```
 
 3. When the subagent returns, capture its summary (compliance score, gate outcome, finding counts).
+
+   **A skipped review is not a review.** If the subagent reports `Review skipped:` instead of a compliance score and gate outcome, the code was **not reviewed**. Do not advance. Run `nested-implement end` as in step 1, increment `retries`, and run this stage again from step 2. This counts against the limit of 2 retries. After that, pause the pipeline.
 
    **CWD recovery (worktree):** Run the CWD recovery script (see "CWD Recovery After Subagents" above).
 

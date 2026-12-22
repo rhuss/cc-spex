@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Tests for spex-flow-state.sh invalidate (spec 059 FR-029).
+# Tests for spex-flow-state.sh: invalidate (spec 059 FR-029) and
+# nested-implement (spec 063 FR-019 to FR-021).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -101,6 +102,63 @@ setup_project
 printf '{"mode":"flow","review_spec_passed":true}\n' > "$TMPDIR/custom-state"
 SHIP_STATE_FILE="$TMPDIR/custom-state" "$FLOW" invalidate >/dev/null
 assert_eq "custom state file updated" "false" "$(jq -r .review_spec_passed "$TMPDIR/custom-state")"
+cleanup
+
+# ─── Test: nested implementation marker ───
+echo "=== Test: nested-implement ==="
+unset SHIP_STATE_FILE || true
+MARKER=.specify/.spex-nested-state
+active() { # prints "yes" or "no", and the message in MESSAGE
+  if MESSAGE=$("$FLOW" nested-implement active 2>&1); then ACTIVE=yes; else ACTIVE=no; fi
+}
+setup_project
+active
+assert_eq "no marker: not active" "no" "$ACTIVE"
+assert_eq "no marker: no output" "" "$MESSAGE"
+assert_eq "end without a marker: exit 0, silent" "0:" "$(OUT=$("$FLOW" nested-implement end 2>&1); echo "$?:$OUT")"
+assert_eq "begin is silent" "0:" "$(OUT=$("$FLOW" nested-implement begin 2>&1); echo "$?:$OUT")"
+assert_eq "begin creates no state file" "no" "$([ -e .specify/.spex-state ] && echo yes || echo no)"
+active
+assert_eq "after begin: active" "yes" "$ACTIVE"
+assert_eq "the message says why and how to clear it" \
+  "Review skipped: evolve is running an implementation inside a code review. If that run was interrupted, clear the marker with /speckit-spex-clear or: bash $FLOW nested-implement end" \
+  "$MESSAGE"
+"$FLOW" nested-implement end
+active
+assert_eq "after end: not active" "no" "$ACTIVE"
+assert_eq "after end: marker gone" "no" "$([ -e "$MARKER" ] && echo yes || echo no)"
+
+NOW=$(date +%s)
+marker_case() { # <expected> <description> <content>
+  printf '%s' "$3" > "$MARKER"
+  active
+  assert_eq "$2" "$1" "$ACTIVE"
+}
+marker_case no "empty marker" ""
+marker_case no "text instead of a number" "yesterday"
+marker_case no "an expression is not evaluated" "a[\$(touch owned)]"
+assert_eq "nothing was executed" "no" "$([ -e owned ] && echo yes || echo no)"
+marker_case no "leading zero" "0$NOW"
+marker_case no "oversized number" "99999999999999999999999"
+marker_case no "start in the future" "$((NOW + 600))"
+marker_case no "older than two hours" "$((NOW - 7201))"
+marker_case yes "just below two hours" "$((NOW - 7100))"
+marker_case yes "with a newline" "$NOW
+"
+
+"$FLOW" nested-implement begin
+"$FLOW" cleanup
+assert_eq "cleanup removes the marker" "no" "$([ -e "$MARKER" ] && echo yes || echo no)"
+for mode in flow ship; do
+  printf '{"mode":"%s","stage":"review-code","review_code_passed":false}\n' "$mode" > .specify/.spex-state
+  BEFORE=$(shasum .specify/.spex-state | cut -d' ' -f1)
+  "$FLOW" nested-implement begin
+  "$FLOW" nested-implement active >/dev/null
+  "$FLOW" nested-implement end
+  assert_eq "$mode state untouched" "$BEFORE" "$(shasum .specify/.spex-state | cut -d' ' -f1)"
+done
+RC=0; "$FLOW" nested-implement bogus >/dev/null 2>&1 || RC=$?
+assert_eq "unknown action: usage error" "2" "$RC"
 cleanup
 
 # ─── Summary ───

@@ -24,7 +24,7 @@ When recording fails: the fixture is stopped, then checked. A fixture that is no
 ## `spex-flow-state.sh nested-implement <begin|active|end>`
 
 - `begin`: writes the marker, no output, exit 0.
-- `active`: exit 0 when active, and prints `Review skipped: evolve is running an implementation inside a code review. If that run was interrupted, clear the marker with /speckit-spex-clear or: sh <path of this script> nested-implement end`. Exit 1 without output otherwise.
+- `active`: exit 0 when active, and prints `Review skipped: evolve is running an implementation inside a code review. If that run was interrupted, clear the marker with /speckit-spex-clear or: bash <path of this script> nested-implement end`. Exit 1 without output otherwise.
 - `end`: removes the marker, exit 0, also when there is none.
 
 ## `spex/scripts/hooks/shared/commit_target.py <session-dir>`

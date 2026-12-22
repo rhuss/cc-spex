@@ -5,6 +5,16 @@ description: Multi-perspective code review with autonomous fix loop - dispatches
 
 # Deep Review: Multi-Perspective Code Review
 
+## Nested Run Guard (first step)
+
+Run this before anything else, also before any flow state update:
+
+```bash
+FLOW_STATE=".specify/extensions/spex-deep-review/scripts/spex-flow-state.sh"; [ -x "$FLOW_STATE" ] && "$FLOW_STATE" nested-implement active
+```
+
+If it prints a line that starts with `Review skipped:`, print that line and **stop**. `/speckit-spex-evolve` is running an implementation inside a code review, and that outer review continues afterwards. Do not review, do not update the flow state, and do not mark any gate as passed. Without output, continue below.
+
 ## Overview
 
 This command orchestrates a multi-perspective code review using six specialized review agents. Each agent analyzes code from a distinct angle (correctness, architecture, security, production readiness, test quality, goal alignment). Findings are merged, deduplicated, and classified by severity. Critical and Important findings trigger an autonomous fix loop (up to 3 rounds). Results are documented in `review-findings.md`.
