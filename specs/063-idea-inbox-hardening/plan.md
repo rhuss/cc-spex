@@ -73,9 +73,12 @@ spex/
 │   ├── spex-verify-record.sh              # group 2
 │   ├── spex-worktree.sh                   # group 4
 │   ├── spex-flow-state.sh                 # group 5
+│   ├── spex-ship-state.py                 # group 5
 │   ├── spex-persistence-model.sh          # new, group 5
 │   ├── spex-adapt-commands.sh             # group 6
 │   ├── spex-ensure-git-extension.sh       # new, group 7
+│   ├── spex-apply-extensions.sh           # group 7, texts only
+│   ├── spex-detach-config.sh              # group 7
 │   ├── spex-init.sh                       # group 7
 │   ├── adapters/shared-fragments.json     # new, group 6
 │   └── hooks/
@@ -106,7 +109,7 @@ Per change: write the failing test, make the change in `spex/scripts/`, run `mak
 | Risk | Handling |
 |---|---|
 | Status line output changes for valid states | record the output for all states in the existing fixtures before the change and compare bytes |
-| A leftover marker lets ship skip its review | ship clears the marker on create, on resume and before stage 7, and repeats a skipped review |
+| A leftover marker lets ship skip its review | ship clears the marker on create, in its `--resume` steps and before stage 7, and repeats a skipped review |
 | The commit parser changes behavior for unusual commands | everything it cannot parse falls back to today's result; table-driven tests |
 | Moving the git check breaks first-time setup | multi-harness and workflow suites cover a first setup; the check runs after `specify init` |
 | Splitting the slowest suite drops cases | compare the list of `PASS` lines before and after |

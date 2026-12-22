@@ -25,11 +25,11 @@ One line: start time in epoch seconds.
 | older than 7200 seconds | no |
 | otherwise | yes |
 
-Transitions: `begin` writes it, `end` / `cleanup` / `/speckit-spex-clear` remove it, expiry needs no writer.
+Transitions: `begin` writes it. `end`, `cleanup`, `/speckit-spex-clear`, the start of a new ship pipeline, ship's `--resume` steps and the start of ship's stage 7 remove it. Expiry needs no writer.
 
 ## Runbook header
 
-No field changes. `runbook_version` stays and has no reader. Valid when every non-blank line is `key:` with an optional value, the keys `status`, `mode`, `steps_total` and `step_results` exist, and `steps_total` matches `0|[1-9][0-9]{0,5}`.
+No field changes. `runbook_version` stays and has no reader. Valid when every non-blank line is `key:` with an optional value, the keys `status`, `mode`, `steps_total` and `step_results` exist, and `steps_total` matches `0|[1-9][0-9]{0,5}` after spaces around it are removed. When a key appears twice, the last one wins. CRLF line ends, blank lines and invalid UTF-8 are accepted.
 
 ## Commit target
 

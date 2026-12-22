@@ -51,6 +51,10 @@ Reads the command from stdin. Prints exactly three lines and exits 0: kind, dire
 
 Exit 0 when the selection has no `spex-worktrees`, or when `git` is or could be enabled (prints `Enabled git extension (required by spex-worktrees for branch creation)` when it changed something). Exit 1 with `ERROR: spex-worktrees requires the spec-kit git extension` and the fixes otherwise. Changes nothing but the `git` extension.
 
+## `spex-detach-config.sh discard-unchanged`
+
+Deletes the saved configuration copy when it is identical to the current configuration file. Keeps it otherwise. Exit 0 in both cases and when there is no copy.
+
 ## `spex-worktree.sh finalize | adopt`
 
 In the main checkout only, on a branch with a worktree prepared for exactly that name: hand back the state, remove the unused worktree, move the branch into a new one. `finalize` prints `WORKTREE_ADOPTED`, `adopt` prints `WORKTREE_CREATED`. With changes in the prepared worktree: `WORKTREE_SKIPPED reason=prepared-worktree-exists`, nothing changes.
