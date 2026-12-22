@@ -1341,6 +1341,111 @@ assert_contains "error names the remedy" "ERROR: the main checkout at $REPO has 
 assert_no_file "nothing copied" "$TMPROOT/wt/.specify/extensions.yml"
 
 # ===========================================================================
+# Exact branch names (spec 063 FR-017, FR-018)
+# ===========================================================================
+
+# misplaced_exact <branch>: prepare a worktree for exactly <branch>, then check
+# the branch out in the main checkout, as after a working-directory reset.
+# Sets WT to the prepared worktree, which holds the run's ship state.
+misplaced_exact() {
+  make_repo
+  ship_state "$REPO" specify
+  run_wt "$REPO" prepare --short-name topic --branch "$1"
+  WT=$(status_field path)
+  assert_file "precondition: the state moved into the prepared worktree" "$WT/.specify/.spex-state"
+  git -C "$REPO" checkout -q -b "$1"
+  mkdir -p "$REPO/specs/$1"; echo "# topic" > "$REPO/specs/$1/spec.md"
+  echo "{\"feature_directory\": \"specs/$1\"}" > "$REPO/.specify/feature.json"
+}
+
+assert_moved() { # <branch> <status word>
+  assert_eq "exit code" "0" "$RC"
+  assert_eq "status line" "$2 path=$WT branch=$1" "$(status_line)"
+  assert_eq "last line changes into the worktree" "cd $WT" "$(last_line)"
+  assert_eq "main back on main" "main" "$(main_head)"
+  assert_eq "worktree on the branch" "$1" "$(wt_head "$WT")"
+  assert_file "spec in the worktree" "$WT/specs/$1/spec.md"
+  assert_eq "the state came along" "ship $1" "$(jq -r '.mode + " " + .feature_branch' "$WT/.specify/.spex-state")"
+  assert_no_file "no state left in main" "$REPO/.specify/.spex-state"
+  assert_eq "two worktrees: main and the new one" "2" "$(wt_count)"
+}
+
+echo "Test: finalize in main moves an exact branch name into its worktree"
+misplaced_exact my-topic
+run_wt "$REPO" finalize
+assert_moved my-topic WORKTREE_ADOPTED
+
+echo "Test: adopt in main moves an exact branch name into its worktree"
+misplaced_exact my-topic
+run_wt "$REPO" adopt
+assert_moved my-topic WORKTREE_CREATED
+
+echo "Test: adopt in main does the same for an exact name that follows the pattern"
+misplaced_exact 058-topic
+run_wt "$REPO" adopt
+assert_moved 058-topic WORKTREE_CREATED
+
+for action in finalize adopt; do
+  echo "Test: $action changes nothing when the prepared worktree has changes"
+  misplaced_exact my-topic
+  echo "work" > "$WT/work.txt"
+  STATUS_BEFORE=$(main_status)
+  run_wt "$REPO" "$action"
+  assert_eq "exit code" "0" "$RC"
+  assert_eq "status line" "WORKTREE_SKIPPED reason=prepared-worktree-exists" "$(status_line)"
+  assert_contains "says who ran" "$action ran in the main checkout on 'my-topic'" "$OUT"
+  assert_contains "says where the work is" "$WT" "$OUT"
+  assert_file "the work is still there" "$WT/work.txt"
+  assert_file "the state is still there" "$WT/.specify/.spex-state"
+  assert_eq "main stays on the branch" "my-topic" "$(main_head)"
+  assert_eq "main status unchanged" "$STATUS_BEFORE" "$(main_status)"
+
+  echo "Test: $action changes nothing on an unrelated branch"
+  make_repo
+  run_wt "$REPO" prepare --short-name topic --branch my-topic
+  WT=$(status_field path)
+  git -C "$REPO" checkout -q -b fix-typo
+  echo "changed" >> "$REPO/README.md"
+  STATUS_BEFORE=$(main_status)
+  run_wt "$REPO" "$action"
+  assert_eq "exit code" "0" "$RC"
+  assert_eq "status line" "WORKTREE_SKIPPED reason=not-on-a-feature-branch" "$(status_line)"
+  assert_eq "main stays on the branch" "fix-typo" "$(main_head)"
+  assert_eq "main status unchanged" "$STATUS_BEFORE" "$(main_status)"
+  assert_file "the prepared worktree is still there" "$WT"
+done
+
+echo "Test: a provisional worktree does not change adopt"
+make_repo
+run_wt "$REPO" prepare --short-name x --description "Add x"
+PENDING=$(status_field path)
+git -C "$REPO" checkout -q -b 057-x
+mkdir -p "$REPO/specs/057-x"; echo "# x" > "$REPO/specs/057-x/spec.md"
+run_wt "$REPO" adopt
+assert_eq "status line" "WORKTREE_CREATED path=$REPO/.claude/worktrees/057-x branch=057-x" "$(status_line)"
+assert_file "the provisional worktree is still there" "$PENDING"
+assert_eq "three worktrees" "3" "$(wt_count)"
+
+echo "Test: adopt inside of the worktree prepared for the branch"
+make_repo
+run_wt "$REPO" prepare --short-name topic --branch my-topic
+WT=$(status_field path)
+git -C "$WT" checkout -q -b my-topic
+echo "work" > "$WT/work.txt"
+run_wt "$WT" adopt
+assert_eq "exit code" "0" "$RC"
+assert_eq "status line" "WORKTREE_READY path=$WT" "$(status_line)"
+assert_eq "last line" "cd $WT" "$(last_line)"
+assert_file "nothing removed" "$WT/work.txt"
+run_wt "$WT" finalize
+assert_eq "finalize still works there" "WORKTREE_FINALIZED path=$WT branch=my-topic" "$(status_line)"
+run_wt "$WT" adopt
+assert_eq "also after finalize" "WORKTREE_READY path=$WT" "$(status_line)"
+git -C "$REPO" worktree add -q "$TMPROOT/own" -b own-branch
+run_wt "$TMPROOT/own" adopt
+assert_eq "a worktree of the user is skipped, as before" "WORKTREE_SKIPPED reason=not-on-a-feature-branch" "$(status_line)"
+
+# ===========================================================================
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"

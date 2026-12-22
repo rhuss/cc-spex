@@ -13,6 +13,8 @@
 #   spex-worktree.sh adopt
 #       Legacy path: move a feature branch checked out in the main checkout
 #       into a new worktree (finalize fallback, ensure action).
+#   In the main checkout, finalize and adopt also move a branch with any other
+#   name when prepare created a worktree for exactly that name.
 #   spex-worktree.sh repair
 #       Copy the spex setup from the main checkout into this linked worktree
 #       when it is missing. Refuses to overwrite an existing local setup.
@@ -861,9 +863,22 @@ find_own_prepared() {
   return 0
 }
 
-# finalize run in the main checkout while it is on feature branch <branch>.
+# prepared_for_exact_branch <branch>: true when prepare created a worktree for
+# exactly this branch name (--branch, GIT_BRANCH_NAME) that is not finalized.
+prepared_for_exact_branch() {
+  local line rest
+  [ -n "$1" ] || return 1
+  while IFS= read -r line; do
+    rest="${line#*$'\t'}"
+    [ "${rest%%$'\t'*}" = "$1" ] && return 0
+  done < <(list_prepared_worktrees)
+  return 1
+}
+
+# finalize_from_main <root> <branch> <status-word> <action>: finalize or adopt
+# run in the main checkout while it is on the feature branch <branch>.
 finalize_from_main() {
-  local root="$1" branch="$2" prepared own_path
+  local root="$1" branch="$2" status_word="$3" action="$4" prepared own_path
   prepared=$(list_prepared_worktrees)
   own_path=$(find_own_prepared "$branch" "$prepared")
 
@@ -875,7 +890,7 @@ finalize_from_main() {
     # hand the state back, remove it, and move the branch with adopt.
     if ! prepared_worktree_unused "$own_path" "$root"; then
       echo "WORKTREE_SKIPPED reason=prepared-worktree-exists"
-      echo "WARNING: finalize ran in the main checkout on '$branch', and the worktree prepared for it at $own_path has changes. Nothing was changed."
+      echo "WARNING: $action ran in the main checkout on '$branch', and the worktree prepared for it at $own_path has changes. Nothing was changed."
       echo "Move the work into one place by hand: either commit the spec on '$branch' here, or remove $own_path."
       return 0
     fi
@@ -892,8 +907,8 @@ finalize_from_main() {
           die "could not back up $STATE_REL in the main checkout"
       else
         echo "WORKTREE_SKIPPED reason=prepared-worktree-exists"
-        echo "WARNING: finalize ran in the main checkout on '$branch'. The worktree prepared for it at $own_path holds this run's $STATE_REL, and the main checkout has a different one. Nothing was changed."
-        echo "Decide which state belongs to this feature, remove the other, then run finalize again."
+        echo "WARNING: $action ran in the main checkout on '$branch'. The worktree prepared for it at $own_path holds this run's $STATE_REL, and the main checkout has a different one. Nothing was changed."
+        echo "Decide which state belongs to this feature, remove the other, then run $action again."
         return 0
       fi
     fi
@@ -902,8 +917,9 @@ finalize_from_main() {
       cp -p "$own_path/$STATE_REL" "$root/$STATE_REL" || die "could not copy $STATE_REL back from $own_path"
     fi
     git worktree remove --force "$own_path" >&2 || die "could not remove the unused prepared worktree $own_path"
+    ADOPT_ANY_NAME=yes # the marker named this branch, whatever it looks like
     ADOPT_NOTE="NOTICE: speckit.git.feature ran in the main checkout instead of the prepared worktree; the unused worktree was removed and '$branch' was moved into a new one."
-    adopt_impl "WORKTREE_ADOPTED"
+    adopt_impl "$status_word"
     return 0
   fi
 
@@ -912,14 +928,14 @@ finalize_from_main() {
     # started from the main checkout by mistake. The main checkout may sit
     # on an unrelated old-flow feature branch then, so never adopt it.
     echo "WORKTREE_SKIPPED reason=prepared-worktree-exists"
-    echo "WARNING: finalize ran in the main checkout, but a prepared feature worktree exists. The main checkout was left alone."
+    echo "WARNING: $action ran in the main checkout, but a prepared feature worktree exists. The main checkout was left alone."
     echo "Change into the worktree of this feature and run finalize there:"
     printf '%s\n' "$prepared" | cut -f1 | sed 's/^/  /'
     return 0
   fi
 
   # prepare was skipped: fall back to the legacy move.
-  adopt_impl "WORKTREE_ADOPTED"
+  adopt_impl "$status_word"
 }
 
 cmd_finalize() {
@@ -934,8 +950,8 @@ cmd_finalize() {
 
   branch=$(current_branch)
   if ! in_linked_worktree; then
-    if is_feature_branch "$branch"; then
-      finalize_from_main "$root" "$branch"
+    if is_feature_branch "$branch" || prepared_for_exact_branch "$branch"; then
+      finalize_from_main "$root" "$branch" "WORKTREE_ADOPTED" "finalize"
       return 0
     fi
     echo "WORKTREE_SKIPPED reason=not-on-a-feature-branch"
@@ -1104,12 +1120,13 @@ cmd_repair() {
 # Legacy move of a feature branch checked out in the main checkout into a
 # new worktree. Commits only the feature's spec directory before switching
 # the main checkout back to the default branch.
+ADOPT_ANY_NAME="" # set by finalize_from_main for an exact branch name
 adopt_impl() {
   local status_word="$1" root branch default path
   root=$(current_root) || die "not inside a git working tree"
   branch=$(current_branch)
 
-  if ! is_feature_branch "$branch"; then
+  if [ -z "${ADOPT_ANY_NAME:-}" ] && ! is_feature_branch "$branch"; then
     echo "WORKTREE_SKIPPED reason=not-on-a-feature-branch"
     return 0
   fi
@@ -1214,6 +1231,24 @@ Assisted-By: 🤖 Claude Code" -- "$spec_dir") || die "committing $spec_dir to $
 
 cmd_adopt() {
   [ $# -eq 0 ] || { usage; exit 2; }
+  local root branch gd
+  root=$(current_root) || die "not inside a git working tree"
+  branch=$(current_branch)
+  if in_linked_worktree; then
+    # The worktree that prepare created for exactly this branch is the right
+    # place, also when the name does not follow the pattern.
+    if gd=$(worktree_git_dir "$root") && [ -n "$branch" ] && ! is_feature_branch "$branch" &&
+       { [ "$(marker_field "$gd/$MARKER_PREPARED" branch)" = "$branch" ] ||
+         [ "$(marker_field "$gd/$MARKER_FINALIZED" branch)" = "$branch" ]; }; then
+      echo "WORKTREE_READY path=$root"
+      echo "cd $root"
+      return 0
+    fi
+  elif prepared_for_exact_branch "$branch"; then
+    # Never reached inside a linked worktree: it removes the prepared one.
+    finalize_from_main "$root" "$branch" "WORKTREE_CREATED" "adopt"
+    return 0
+  fi
   adopt_impl "WORKTREE_CREATED"
 }
 

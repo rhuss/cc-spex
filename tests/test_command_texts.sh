@@ -113,6 +113,23 @@ assert_has "submit names the case" "$SUBMIT_VERIFY" "If submit stops after verif
 assert_has "submit says that the state file stays, and why" "$SUBMIT_VERIFY" "\`.specify/.spex-state\` stays in place, because"
 assert_has "submit says how to remove it" "$SUBMIT_VERIFY" "/speckit-spex-clear"
 
+echo "=== Ensure accepts a worktree prepared for an exact branch name (063 FR-017) ==="
+MANAGE="$EXT/spex-worktrees/commands/speckit.spex-worktrees.manage.md"
+ENSURE_2=$(section "$MANAGE" "### Step 2: Check if on a Feature Branch")
+ENSURE_BLOCK=$(printf '%s\n' "$ENSURE_2" | code_block)
+git -C "$WORK/clear" -c user.name=t -c user.email=t@e commit -q --allow-empty -m init
+prepared_for() { # <branch checked out in the main checkout>
+  (cd "$WORK/clear" && git checkout -q -B "$1" && bash -c "$ENSURE_BLOCK
+[ -n \"\$PREPARED\" ] && echo yes || echo no" 2>&1)
+}
+assert_eq "no prepared worktree" "no" "$(prepared_for my-topic)"
+mkdir -p "$WORK/clear/.git/worktrees/w1"
+printf 'branch=my-topic\nshort_name=topic\n' > "$WORK/clear/.git/worktrees/w1/spex-prepared"
+assert_eq "worktree prepared for this name" "yes" "$(prepared_for my-topic)"
+assert_eq "worktree prepared for a longer name" "no" "$(prepared_for my-top)"
+assert_has "it does not stop at the worktree check" "$ENSURE_2" "Skip Step 3 and continue with Step 4"
+assert_has "adopt explains the case" "$(section "$MANAGE" "## Action: Adopt")" "prepared for exactly this branch name"
+
 echo ""
 echo "=== Results: $PASS passed, $FAIL failed ==="
 [ "$FAIL" -eq 0 ] || exit 1
