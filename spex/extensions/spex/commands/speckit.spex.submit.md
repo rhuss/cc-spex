@@ -125,6 +125,8 @@ Invoke `/speckit-spex-gates-verify --embedded` (the full verification gate). The
 
 **If verification passes:** Continue to Phase 2.
 
+**If submit stops after verification** (for example because the push or the pull request creation fails), `.specify/.spex-state` stays in place, because the next run of submit and its watch phase still need it. Say so in the error message, and name `/speckit-spex-clear` as the way to remove the file when the user does not want to continue.
+
 ## Phase 2: Commit Outstanding Changes
 
 Stage and commit ALL changes, including untracked new files created during implementation:

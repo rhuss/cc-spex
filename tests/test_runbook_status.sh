@@ -93,6 +93,33 @@ FP_NEW=$("$STATUS" fingerprint)
 assert_ne "fingerprint changes when untracked file appears" "$FP_NEW" "$FP_CODE"
 cleanup
 
+# ─── Test: fingerprint includes the executable bit (spec 063 FR-007) ───
+echo "=== Test: fingerprint and file modes ==="
+setup_test_repo
+assert_eq "fingerprint-version" "2" "$("$STATUS" fingerprint-version)"
+echo 'echo hi' > spex/foo.sh
+echo 'echo other' > spex/other.sh
+git add -A && git commit -q -m "add files"
+FP_MODE=$("$STATUS" fingerprint)
+chmod +x spex/foo.sh
+assert_ne "gaining the executable bit changes the fingerprint" "$FP_MODE" "$("$STATUS" fingerprint)"
+chmod -x spex/foo.sh
+assert_eq "undoing it restores the old value" "$FP_MODE" "$("$STATUS" fingerprint)"
+echo 'echo bye' > spex/foo.sh
+assert_ne "a content change still changes it" "$FP_MODE" "$("$STATUS" fingerprint)"
+git checkout -q -- spex/foo.sh
+# With core.fileMode=false git takes the mode from the index. The index says
+# 755 and the file has no executable bit, so a copied and an empty index differ.
+git config core.fileMode false
+git update-index --chmod=+x spex/foo.sh
+FP_SEEDED=$("$STATUS" fingerprint)
+git update-index --assume-unchanged spex/other.sh
+FP_EMPTY=$("$STATUS" fingerprint)
+assert_eq "core.fileMode=false: copied and empty index agree" "$FP_SEEDED" "$FP_EMPTY"
+echo 'echo bye' > spex/foo.sh
+assert_ne "core.fileMode=false: a content change still changes it" "$FP_EMPTY" "$("$STATUS" fingerprint)"
+cleanup
+
 # ─── Test: locate --create ───
 echo "=== Test: locate --create ==="
 setup_test_repo

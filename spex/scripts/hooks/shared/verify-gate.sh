@@ -13,6 +13,9 @@
 #   - the reminder was not shown for this feature in this session yet
 #   - no verification is recorded for the current code
 #
+# All of this is decided by the checkout that the commit goes to, which
+# commit_target.py finds out for this script and for pretool-gate.py.
+#
 # Usage:
 #   result=$(sh verify-gate.sh <tool_name> <command> <session_id> <cwd>)
 #   # result is "context:<text>" or "allow"
@@ -35,7 +38,32 @@ allow() {
 
 # Only applies to Bash git commit commands in spex projects
 [ "$TOOL_NAME" = "Bash" ] || allow
-printf '%s\n' "$COMMAND" | grep -Eq '(^|[^[:alnum:]_])git[[:space:]]+commit([^[:alnum:]_-]|$)' || allow
+case "$COMMAND" in
+  *git*commit*) ;;
+  *) allow ;; # the usual case, decided without starting another process
+esac
+
+# --- Which checkout does the commit go to? ---------------------------------
+HOOK_DIR="$(cd "$(dirname "$0")" && pwd)"
+TARGET=$(printf '%s' "$COMMAND" | sh "$HOOK_DIR/../python-resolve.sh" "$HOOK_DIR/commit_target.py" "$CWD" 2>/dev/null) || TARGET=""
+TARGET=$(printf '%s\n' "$TARGET" | sed 's/\r$//')
+KIND=$(printf '%s\n' "$TARGET" | sed -n 1p)
+STAGES=$(printf '%s\n' "$TARGET" | sed -n 3p)
+case "$KIND:$STAGES" in
+  none:*) allow ;;
+  session:true|session:false) ;;
+  target:true|target:false) CWD=$(printf '%s\n' "$TARGET" | sed -n 2p) ;;
+  *)
+    # No Python, or the helper failed: a plain `git commit` belongs to the
+    # session's directory.
+    printf '%s\n' "$COMMAND" | grep -Eq '(^|[^[:alnum:]_])git[[:space:]]+commit([^[:alnum:]_-]|$)' || allow
+    STAGES=false
+    if printf '%s\n' "$COMMAND" | grep -Eq '(^|[^[:alnum:]_])git[[:space:]]+add([^[:alnum:]_-]|$)' \
+      || printf '%s\n' "$COMMAND" | grep -Eq 'git[[:space:]]+commit[^;&|]*[[:space:]](-[a-zA-Z]*a[a-zA-Z]*|--all)([^[:alnum:]_-]|$)'; then
+      STAGES=true
+    fi
+    ;;
+esac
 [ -d "$CWD/.specify" ] || allow
 command -v git >/dev/null 2>&1 || allow
 
@@ -83,8 +111,7 @@ fi
 # --- Does the commit carry code? -------------------------------------------
 # At PreToolUse time `git add ... && git commit` and `git commit -a` have not
 # staged anything yet, so those look at all working tree changes.
-if printf '%s\n' "$COMMAND" | grep -Eq '(^|[^[:alnum:]_])git[[:space:]]+add([^[:alnum:]_-]|$)' \
-  || printf '%s\n' "$COMMAND" | grep -Eq 'git[[:space:]]+commit[^;&|]*[[:space:]](-[a-zA-Z]*a[a-zA-Z]*|--all)([^[:alnum:]_-]|$)'; then
+if [ "$STAGES" = "true" ]; then
   if STATUS=$(git -C "$CWD" status --porcelain -uall 2>/dev/null); then
     PATHS=$(printf '%s\n' "$STATUS" | cut -c4- | sed -e 's/.* -> //' -e 's/^"//' -e 's/"$//')
   else
@@ -117,8 +144,9 @@ fi
 # Skip if a verification pass is recorded for the current code state.
 # Runs last because it hashes the working tree; the cheap skips above go
 # first. Missing script or any error means "not verified" (the reminder fires).
-RECORD="$(dirname "$0")/../../spex-verify-record.sh"
-[ -f "$RECORD" ] || RECORD="$CWD/.specify/extensions/spex-gates/scripts/spex-verify-record.sh"
+# Only the copy that is installed with this script counts, never one from the
+# project: a cloned repository could otherwise run its own code here.
+RECORD="$HOOK_DIR/../../spex-verify-record.sh"
 if [ -f "$RECORD" ] && (cd "$CWD" && sh "$RECORD" check >/dev/null 2>&1); then
   allow
 fi

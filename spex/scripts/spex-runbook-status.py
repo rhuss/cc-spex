@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """spex-runbook-status.py - Runbook status, freshness, and scratch location.
 
-Subcommands: fingerprint, locate, init, step, steps, mode, reset, show, list, not-testable.
+Subcommands: fingerprint, fingerprint-version, locate, init, step, steps, mode, reset, show, list, not-testable.
 Frontmatter and the human status line are written only by this script
 (Constitution VII). Stdlib only (no PyYAML). JSON goes to stdout; diagnostics
 to stderr.
@@ -28,6 +28,11 @@ FM_ORDER = [
 OPTIONAL_KEYS = ["stale_reason"]
 REQUIRED_KEYS = ["status", "mode", "steps_total", "step_results"]
 RESULTS = ("passed", "failed", "skipped", "pending")
+
+# Version of the algorithm in fingerprint(). Raise it whenever the same code
+# would get another fingerprint. spex-verify-record.sh stores it, so records of
+# an older algorithm count as stale. 1: blob and path. 2: mode, blob and path.
+FINGERPRINT_VERSION = 2
 
 
 def run(args, env=None, cwd=None):
@@ -123,6 +128,13 @@ def _excluded(path):
     return path.startswith("specs/") or path.startswith("brainstorm/")
 
 
+def _modes_are_stable():
+    """False with core.fileMode=false: git then takes modes from the index, and
+    code_tree() may start from a copied or an empty one."""
+    out = run(["git", "config", "--type=bool", "core.fileMode"])[1]
+    return out.strip() != "false"
+
+
 def fingerprint():
     tree = code_tree()
     if tree is None:
@@ -130,6 +142,7 @@ def fingerprint():
     rc, out = run(["git", "ls-tree", "--full-tree", "-r", tree])
     if rc != 0:
         return None
+    with_mode = _modes_are_stable()
     entries = []
     for line in out.splitlines():
         if "\t" not in line:
@@ -139,7 +152,8 @@ def fingerprint():
             continue
         parts = meta.split()
         if len(parts) >= 3:
-            entries.append(parts[2] + " " + path)
+            mode = parts[0] + " " if with_mode else ""
+            entries.append(mode + parts[2] + " " + path)
     entries.sort()
     return hashlib.sha256("\n".join(entries).encode("utf-8")).hexdigest()
 
@@ -639,8 +653,13 @@ def do_fingerprint(args):
     print(fp)
 
 
+def do_fingerprint_version(args):
+    print(FINGERPRINT_VERSION)
+
+
 COMMANDS = {
     "fingerprint": do_fingerprint,
+    "fingerprint-version": do_fingerprint_version,
     "locate": do_locate,
     "init": do_init,
     "step": do_step,

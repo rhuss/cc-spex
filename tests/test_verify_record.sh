@@ -90,6 +90,10 @@ assert_eq "check --feature with ./ and trailing slash is verified" "verified" "$
 check_state --feature "$PWD/specs/x"
 assert_eq "check --feature with absolute path is verified" "verified" "$STATE"
 FIELDS=$(jq -r '[.version, (.fingerprint|length>0), (.head|length>0), .feature, (.verified_at|length>0)] | map(tostring) | join(",")' "$("$RECORD" path)")
+assert_eq "record has the fingerprint algorithm version as a number" "2" "$(jq '.fingerprint_version' "$("$RECORD" path)")"
+CHECK_JSON=$("$RECORD" check)
+assert_eq "check returns the recorded commit" "$(git rev-parse --short HEAD)" "$(printf '%s' "$CHECK_JSON" | jq -r .head)"
+assert_eq "check returns the recorded algorithm version" "2" "$(printf '%s' "$CHECK_JSON" | jq .fingerprint_version)"
 assert_eq "record has version/fingerprint/head/feature/verified_at" "1,true,true,specs/x,true" "$FIELDS"
 cleanup
 
@@ -191,7 +195,7 @@ unseeded_fp() {
   GIT_INDEX_FILE="$tmpidx/index" git add -A >/dev/null 2>&1
   tree=$(GIT_INDEX_FILE="$tmpidx/index" git write-tree)
   rm -rf "$tmpidx"
-  git ls-tree -r "$tree" | awk -F'\t' '$2 !~ /^(specs|brainstorm)\// {split($1, m, " "); print m[3] " " $2}' \
+  git ls-tree -r "$tree" | awk -F'\t' '$2 !~ /^(specs|brainstorm)\// {split($1, m, " "); print m[1] " " m[3] " " $2}' \
     | LC_ALL=C sort | python3 -c 'import sys,hashlib; print(hashlib.sha256(sys.stdin.read().rstrip("\n").encode()).hexdigest())'
 }
 setup_test_repo
@@ -261,6 +265,109 @@ assert_eq "unreadable exits 1" "1" "$RC"
 echo '{"version": 99, "fingerprint": "x"}' > "$P"
 check_state
 assert_eq "unknown version is unreadable" "unreadable" "$STATE"
+cleanup
+
+echo "=== Test: fingerprint algorithm version (spec 063 FR-006) ==="
+setup_test_repo
+"$RECORD" record --feature specs/x >/dev/null
+P=$("$RECORD" path)
+GOOD=$(cat "$P")
+edit_record() { printf '%s' "$GOOD" | jq "$1" > "$P"; }
+edit_record 'del(.fingerprint_version)'
+check_state
+assert_eq "record without the version is stale" "stale" "$STATE"
+assert_eq "record without the version exits 1" "1" "$RC"
+assert_eq "missing version is returned as null" "null" "$("$RECORD" check | jq .fingerprint_version)"
+for value in 1 3 '"2"' '"x"' null '[2]'; do
+  edit_record ".fingerprint_version = $value"
+  check_state
+  assert_eq "version $value with the same fingerprint is stale" "stale" "$STATE"
+done
+printf '%s' "$GOOD" > "$P"
+check_state
+assert_eq "the unchanged record is verified" "verified" "$STATE"
+cleanup
+
+echo "=== Test: a mode change makes stale (spec 063 FR-007) ==="
+setup_test_repo
+git add -A && git commit -q -m base
+"$RECORD" record --feature specs/x >/dev/null
+chmod +x src/app.sh
+check_state
+assert_eq "gaining the executable bit makes stale" "stale" "$STATE"
+chmod -x src/app.sh
+check_state
+assert_eq "losing it again restores verified" "verified" "$STATE"
+cleanup
+
+echo "=== Test: a run that began with an older algorithm is not recorded ==="
+setup_test_repo
+START=$(git rev-parse --git-path spex-verify-start)
+echo "0000000000000000000000000000000000000000000000000000000000000000" > "$START"
+"$RECORD" record --feature specs/x >/dev/null 2>&1
+assert_eq "old fingerprint: exits 1" "1" "$?"
+check_state
+assert_eq "old fingerprint: nothing recorded" "missing" "$STATE"
+# The two algorithms agree when modes are left out, so the version decides.
+"$RECORD" fingerprint > "$START"
+OUT=$("$RECORD" record --feature specs/x 2>&1)
+assert_eq "no version in the start file: exits 1" "1" "$?"
+assert_contains "the message asks to run verify again" "rerun verify" "$OUT"
+check_state
+assert_eq "no version in the start file: nothing recorded" "missing" "$STATE"
+cleanup
+
+echo "=== Test: describe (spec 063 FR-011) ==="
+setup_test_repo
+OUT=$("$RECORD" describe)
+assert_eq "no record: exits 1" "1" "$?"
+assert_eq "no record: prints nothing" "" "$OUT"
+"$RECORD" record --feature specs/x >/dev/null
+P=$("$RECORD" path)
+AT=$(jq -r .verified_at "$P")
+HEAD_SHA=$(git rev-parse --short HEAD)
+OUT=$("$RECORD" describe)
+assert_eq "verified: exits 0" "0" "$?"
+assert_eq "verified: time, commit and feature" "Recorded $AT at commit $HEAD_SHA for specs/x." "$OUT"
+OUT=$("$RECORD" describe --feature specs/other)
+assert_eq "another feature: exits 1" "1" "$?"
+assert_eq "another feature: prints nothing" "" "$OUT"
+jq 'del(.head, .feature, .verified_at)' "$P" > "$P.new" && mv "$P.new" "$P"
+assert_eq "missing values are unknown" "Recorded unknown at commit unknown for unknown." "$("$RECORD" describe)"
+echo 'echo changed' >> src/app.sh
+OUT=$("$RECORD" describe)
+assert_eq "stale: exits 1" "1" "$?"
+assert_eq "stale: prints nothing" "" "$OUT"
+cleanup
+
+echo "=== Test: the record survives the spex state and its cleanup (spec 063 FR-012) ==="
+setup_test_repo
+# The ignore rules that setup writes for spex's own runtime files
+PATTERNS=$(sed -n "/^SPEX_EXCLUDE_PATTERNS='/,/'\$/p" "$REPO_ROOT/spex/scripts/spex-init.sh" \
+  | sed -e "s/^SPEX_EXCLUDE_PATTERNS='//" -e "s/'\$//")
+assert_eq "precondition: first pattern" "**/.claude/" "$(printf '%s\n' "$PATTERNS" | sed -n 1p)"
+assert_eq "precondition: last pattern" "!**/.specify/memory/constitution.md" "$(printf '%s\n' "$PATTERNS" | sed -n '$p')"
+printf '%s\n' "$PATTERNS" >> .git/info/exclude
+"$RECORD" record --feature specs/x >/dev/null
+still_verified() {
+  check_state --feature specs/x
+  assert_eq "$1" "verified" "$STATE"
+}
+mkdir -p .specify
+echo '{"mode":"flow"}' > .specify/.spex-state
+still_verified "after the state file was created"
+echo '{"mode":"flow","implemented":true}' > .specify/.spex-state
+still_verified "after the state file was changed"
+rm .specify/.spex-state
+still_verified "after the state file was removed"
+echo '{"mode":"flow"}' > .specify/.spex-state
+bash "$REPO_ROOT/spex/scripts/spex-init.sh" --clear >/dev/null
+assert_eq "spex-init.sh --clear removed the state" "gone" "$([ -e .specify/.spex-state ] && echo there || echo gone)"
+still_verified "after spex-init.sh --clear"
+echo '{"mode":"flow"}' > .specify/.spex-state
+bash "$REPO_ROOT/spex/scripts/spex-flow-state.sh" cleanup
+assert_eq "spex-flow-state.sh cleanup removed the state" "gone" "$([ -e .specify/.spex-state ] && echo there || echo gone)"
+still_verified "after spex-flow-state.sh cleanup"
 cleanup
 
 echo "=== Test: path lives in the git dir ==="

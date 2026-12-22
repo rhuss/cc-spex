@@ -274,6 +274,8 @@ def check_verification_gate(tool_name, tool_input, cwd, session_id='unknown'):
     reached implementation (tasks.md exists), the commit carries code (not
     only specs/docs), no verification is recorded for the current code, and
     the reminder was not already shown for this feature in this session.
+    All of this is decided by the checkout that the commit goes to, which
+    shared/commit_target.py finds out for this hook and for verify-gate.sh.
     Mirrors spex/scripts/hooks/shared/verify-gate.sh.
 
     Returns context string (non-blocking reminder), or None.
@@ -282,8 +284,13 @@ def check_verification_gate(tool_name, tool_input, cwd, session_id='unknown'):
         return None
 
     command = tool_input.get('command', '')
-    if not re.search(r'\bgit\s+commit\b', command):
+    if 'git' not in command or 'commit' not in command:
         return None
+    kind, target, stages = _commit_target(command, cwd)
+    if kind == 'none':
+        return None
+    if kind == 'target':
+        cwd = target
 
     if not (Path(cwd) / '.specify').is_dir():
         return None
@@ -294,7 +301,7 @@ def check_verification_gate(tool_name, tool_input, cwd, session_id='unknown'):
         return None
 
     # Spec/doc-only commits (and empty ones) have no code to verify
-    if not _commit_has_code(cwd, command):
+    if not _commit_has_code(cwd, stages):
         return None
 
     # Once per session per feature
@@ -329,6 +336,30 @@ def verify_reminder(feature):
 # Spec-kit feature branches: 056-name or 20260101-120000-name
 FEATURE_BRANCH_RE = re.compile(r'^(\d{3,}|\d{8}-\d{6})-')
 DOC_PREFIXES = ('specs/', 'brainstorm/', 'docs/', '.specify/')
+
+
+def _commit_target(command, cwd):
+    """(kind, dir, stages) from shared/commit_target.py. A missing or failing
+    helper gives the answer of its fallback: a plain `git commit` belongs to
+    the session's directory."""
+    try:
+        import importlib.util
+        sys.dont_write_bytecode = True  # leave no cache files in the plugin
+        path = Path(__file__).resolve().parent / 'shared' / 'commit_target.py'
+        spec = importlib.util.spec_from_file_location('commit_target', path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        kind, target, stages = module.commit_target(command, cwd)
+        return kind, target, stages
+    except (Exception, SystemExit):
+        pass
+    if not re.search(r'\bgit\s+commit(?![\w-])', command):
+        return 'none', '', False
+    stages = (
+        re.search(r'\bgit\s+add(?![\w-])', command)
+        or re.search(r'\bgit\s+commit\b[^;&|]*\s(-[a-zA-Z]*a[a-zA-Z]*|--all)\b', command)
+    )
+    return 'session', '', bool(stages)
 
 
 def _git(cwd, *args):
@@ -387,17 +418,13 @@ def _active_feature(cwd):
     return None
 
 
-def _commit_paths(cwd, command):
+def _commit_paths(cwd, stages_itself):
     """Paths the commit is likely to include.
 
     At PreToolUse time a `git add ... && git commit` or `git commit -a` has not
     staged anything yet, so those use all working tree changes instead of the
     index.
     """
-    stages_itself = (
-        re.search(r'\bgit\s+add\b', command)
-        or re.search(r'\bgit\s+commit\b[^;&|]*\s(-[a-zA-Z]*a[a-zA-Z]*|--all)\b', command)
-    )
     if not stages_itself:
         out = _git(cwd, 'diff', '--cached', '--name-only')
         return None if out is None else [l.strip() for l in out.splitlines() if l.strip()]
@@ -416,12 +443,12 @@ def _commit_paths(cwd, command):
     return paths
 
 
-def _commit_has_code(cwd, command):
+def _commit_has_code(cwd, stages_itself):
     """True when the commit carries anything besides specs and docs.
 
     Git errors count as code (reminder fires); an empty change set does not.
     """
-    paths = _commit_paths(cwd, command)
+    paths = _commit_paths(cwd, stages_itself)
     if paths is None:
         return True
     return any(
@@ -429,16 +456,13 @@ def _commit_has_code(cwd, command):
     )
 
 
-def _verify_record_script(cwd):
-    """Locate spex-verify-record.sh (plugin copy first, then project install)."""
-    candidates = [
-        Path(__file__).resolve().parent.parent / 'spex-verify-record.sh',
-        Path(cwd) / '.specify' / 'extensions' / 'spex-gates' / 'scripts' / 'spex-verify-record.sh',
-    ]
-    for candidate in candidates:
-        if candidate.is_file():
-            return candidate
-    return None
+def _verify_record_script():
+    """The copy of spex-verify-record.sh that is installed with this hook.
+
+    Never one from the project: this runs without the user asking, so a cloned
+    repository could otherwise run its own code here."""
+    script = Path(__file__).resolve().parent.parent / 'spex-verify-record.sh'
+    return script if script.is_file() else None
 
 
 def _is_verified(cwd):
@@ -447,7 +471,7 @@ def _is_verified(cwd):
     Missing script, errors, and timeouts count as not verified (reminder fires).
     """
     import subprocess
-    script = _verify_record_script(cwd)
+    script = _verify_record_script()
     if script is None:
         return False
     try:

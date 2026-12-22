@@ -292,7 +292,8 @@ CLOSING OUT A FEATURE (after review passes)
 
   /speckit-spex-finish first runs /speckit-spex-gates-verify and stops
   before squash or merge if any gate fails (it skips the run when a pass is
-  already recorded for the current code). It then checks the walkthrough
+  already recorded for the current code, and then prints when, at which
+  commit and for which feature that pass was recorded). It then checks the walkthrough
   gate (runs it if needed, skips if already completed at current commit;
   a drafted runbook can also be skipped and marked done, recording every
   step as skipped),
@@ -305,7 +306,11 @@ CLOSING OUT A FEATURE (after review passes)
   tasks.md, carrying code (not only specs/docs) and with no verification
   recorded for the current code, gets a one-time reminder per session to
   run /speckit-spex-gates-verify. Commits on main or other non-feature
-  branches never trigger it.
+  branches never trigger it. The reminder looks at the checkout that the
+  commit goes to, also for "git -C <dir> commit" and "cd <dir> && git
+  commit". A recorded verification counts only for exactly the same code,
+  including executable bits. Records made by an older spex version, and
+  walkthrough results from it, count as out of date once.
 
   Extensions are managed via the specify CLI:
     specify extension enable <name>    Enable an extension

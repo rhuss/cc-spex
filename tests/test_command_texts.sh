@@ -88,6 +88,31 @@ STUB
 gate_block_case spex-gates "$REVIEW_CODE" "## Update Flow State"
 gate_block_case spex-deep-review "$DEEP_REVIEW" "### Step 10: Update Flow State"
 
+echo "=== The clear command removes nothing in the git directory (063 FR-012) ==="
+CLEAR="$EXT/spex/commands/speckit.spex.clear.md"
+mkdir -p "$WORK/clear/.specify" && git -C "$WORK/clear" init -q
+CLEAR_BLOCK=$(section "$CLEAR" "## Execution" | code_block)
+echo '{}' > "$WORK/clear/.specify/.spex-state"
+echo '{}' > "$WORK/clear/.git/spex-verified.json"
+echo 'x' > "$WORK/clear/.git/spex-verify-start"
+GIT_BEFORE=$(find "$WORK/clear/.git" | sort)
+(cd "$WORK/clear" && env -u SHIP_STATE_FILE bash -c "$CLEAR_BLOCK") >/dev/null 2>&1 || true
+assert_eq "the state file is gone" "gone" "$([ -e "$WORK/clear/.specify/.spex-state" ] && echo there || echo gone)"
+assert_eq "the git directory is unchanged" "$GIT_BEFORE" "$(find "$WORK/clear/.git" | sort)"
+for word in "spex-verif" ".git/" "git-dir" "git-path" "spex-verify-record"; do
+  assert_lacks "clear does not mention $word" "$(cat "$CLEAR")" "$word"
+done
+
+echo "=== Finish names the recorded pass, submit explains the leftover state (063 FR-011, FR-013) ==="
+FINISH="$EXT/spex/commands/speckit.spex.finish.md"
+SUBMIT="$EXT/spex/commands/speckit.spex.submit.md"
+PASSED_ROW=$(awk 'index($0, "`Verification already passed for this code.`") && /^\|/' "$FINISH")
+assert_has "finish prints the describe line for a recorded pass" "$PASSED_ROW" 'sh "$RECORD" describe --feature "$FEATURE_DIR"'
+SUBMIT_VERIFY=$(section "$SUBMIT" "## Phase 1: Verification")
+assert_has "submit names the case" "$SUBMIT_VERIFY" "If submit stops after verification"
+assert_has "submit says that the state file stays, and why" "$SUBMIT_VERIFY" "\`.specify/.spex-state\` stays in place, because"
+assert_has "submit says how to remove it" "$SUBMIT_VERIFY" "/speckit-spex-clear"
+
 echo ""
 echo "=== Results: $PASS passed, $FAIL failed ==="
 [ "$FAIL" -eq 0 ] || exit 1
