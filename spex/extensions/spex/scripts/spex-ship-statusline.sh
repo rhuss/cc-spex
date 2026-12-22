@@ -209,7 +209,7 @@ read_runbook() { # <runbook file>
         else if (results[i] !~ /^[ \t]*(passed|failed|skipped|pending)?[ \t]*$/) exit
       }
       print total, pending + 0, header["status"]
-    }' < "$1" 2>/dev/null
+    }' 2>/dev/null < "$1" # in this order: also silent when the file is unreadable
 }
 
 # --- Flow mode ---

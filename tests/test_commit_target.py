@@ -118,6 +118,13 @@ class CommitTargetTest(unittest.TestCase):
         self.check("git status && cd ../wt && git commit", "session")
         self.check("(cd ../wt && git commit)", "session")
         self.check("cd ../wt && git commit && cd ../p", "session")
+        self.check("cd ../wt && grep -n cd file && git commit", "target", "wt")
+        self.check("cd ../wt && git commit -m cd", "target", "wt")
+        self.check("cd ../wt && X=1 cd a && git commit", "session")
+        self.check("cd ../wt && { cd a; git commit; }", "session")
+        self.check("cd ../wt && pushd a && git commit", "session")
+        self.check("cd ../wt 2>/dev/null && git commit", "target", "wt")
+        self.check("cd ../wt >/dev/null 2>&1 && git commit", "target", "wt")
         self.check("cd a && cd b && git -C ../wt commit", "none")
         self.check("cd a && cd b && git -C @/wt commit", "target", "wt")
         self.check("cd $X && git -C @/wt commit", "target", "wt")
@@ -170,6 +177,10 @@ class CommitTargetTest(unittest.TestCase):
         self.check("git commit --author 'A B' -a", "session", stages=True)
         self.check("git commit -- -a", "session")
         self.check("git commit -m x && git add .", "session")
+        self.check('git commit -m "a" -m ";" --all', "session", stages=True)
+        self.check("git commit -m '&&' -a", "session", stages=True)
+        self.check("git commit -m \\; -a", "session", stages=True)
+        self.check("git commit -m 'two\n\nlines' -a", "session", stages=True)
 
     def test_command_line(self):
         def run(command, *args):

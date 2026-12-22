@@ -61,6 +61,7 @@ model_case "longer fence around a shorter one" living-spec "\`\`\`\`\n\`\`\`\nPe
 model_case "indented fence in a list" living-spec "- item\n  \`\`\`\n  Persistence model: flow-forward\n  \`\`\`\n$REAL"
 model_case "indented code block" living-spec "Example:\n\n    Persistence model: flow-forward\n\nEnd.\n$REAL"
 model_case "nested list item is a declaration" flow-back "- Models\n\n    - Persistence model: flow-back\n$REAL"
+model_case "triple backticks inside of a line" living-spec "\`\`\`x\`\`\` is inline code.\n$REAL"
 model_case "table row" living-spec "| Persistence model: flow-forward |\n$REAL"
 model_case "only inside of a code block" not-declared "\`\`\`\nPersistence model: flow-back\n\`\`\`\n"
 
@@ -68,7 +69,9 @@ echo "=== The first declaration wins ==="
 model_case "two declarations" flow-forward "Persistence model: flow-forward\nPersistence model: flow-back\n"
 model_case "an unrecognized first value" not-declared "Persistence model: waterfall\nPersistence model: flow-back\n"
 model_case "an unrecognized value of two words" not-declared "Persistence model: flow sideways\n"
+model_case "an unrecognized value with other characters" not-declared "Persistence model: foo_1\n$REAL"
 model_case "no value" not-declared "Persistence model:\n"
+model_case "no value, then a declaration" not-declared "Persistence model:\n$REAL"
 model_case "no line" not-declared "# Constitution\n\nNothing here.\n"
 model_case "empty file" not-declared ""
 

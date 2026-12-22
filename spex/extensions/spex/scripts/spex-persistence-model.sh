@@ -12,8 +12,8 @@
 # blocks. Upper and lower case are the same, and so are a hyphen and a space in
 # the value. A leading list marker, emphasis marks and surrounding spaces do not
 # count. The first declaration wins. When its value is not one of the three
-# models, the model is not declared. Longer text after the colon is prose, not a
-# declaration.
+# models, the model is not declared. More than two words after the colon are
+# prose, not a declaration.
 
 FILE="${1:-.specify/memory/constitution.md}"
 
@@ -45,7 +45,8 @@ if [ -f "$FILE" ] && [ -r "$FILE" ]; then
       char = substr(text, 1, 1)
       if (char == "`" || char == "~") {
         n = fence_length(text, char)
-        if (n) { fence = n; fence_char = char; next }
+        # Backticks later in the line make it inline code
+        if (n && !(char == "`" && index(substr(text, n + 1), "`"))) { fence = n; fence_char = char; next }
       }
     }
     text == "" { blank = 1; next }
@@ -64,7 +65,7 @@ if [ -f "$FILE" ] && [ -r "$FILE" ]; then
       if (text !~ /^persistence model[ \t]*:/) next
       sub(/^persistence model[ \t]*:[ \t]*/, "", text)
       sub(/[ \t]+$/, "", text)
-      if (text !~ /^[a-z]+([ \t-]+[a-z]+)?$/) next
+      if (text ~ /[ \t]/ && text !~ /^[a-z]+[ \t-]+[a-z]+$/) next
       gsub(/[ \t-]+/, "-", text)
       print text
       exit

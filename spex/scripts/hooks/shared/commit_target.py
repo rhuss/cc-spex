@@ -29,6 +29,9 @@ PLAIN_ALL_RE = re.compile(
 
 HEREDOC_RE = re.compile(r'(?<!<)<<(-?)[ \t]*\\?([\'"]?)([\w.+-]+)\2')
 PUNCTUATION = '();<>|&\n'
+# Stand-ins from the private use area for punctuation inside of quotes
+_HIDE = {char: chr(0xE000 + ord(char)) for char in PUNCTUATION}
+_SHOW = {0xE000 + ord(char): char for char in PUNCTUATION}
 REDIRECTION_RE = re.compile(r'^(>>?|<<?<?-?|[<>]&|&>>?|>\||<>)$')
 
 # git's global options that take the next word as their value
@@ -60,20 +63,29 @@ def _strip_heredocs(command):
     return '\n'.join(kept)
 
 
-def _strip_comments(command):
-    """Remove shell comments. An apostrophe in one is not a quote."""
+def _prepare(command):
+    """Remove comments and line continuations, and hide the punctuation of quoted
+    text from the splitter. An apostrophe in a comment is not a quote, and a
+    quoted ";" separates nothing."""
     kept = []
     quote = ''
     i = 0
     while i < len(command):
         char = command[i]
-        if char == '\\' and quote != "'":
-            kept.append(command[i:i + 2])
+        if char == '\\' and quote != "'" and i + 1 < len(command):
+            follow = command[i + 1]
+            if follow == '\n':
+                kept.append('' if quote else ' ')
+            elif follow in PUNCTUATION:
+                kept.append((char if quote else '') + _HIDE[follow])
+            else:
+                kept.append(char + follow)
             i += 2
             continue
         if quote:
             if char == quote:
                 quote = ''
+            char = _HIDE.get(char, char)
         elif char in '\'"':
             quote = char
         elif char == '#' and (i == 0 or command[i - 1] in ' \t\r' + PUNCTUATION):
@@ -90,7 +102,7 @@ def _strip_comments(command):
 def _segments(command):
     """Split a command into [(words, separator after them)]. Raises ValueError
     when the quotes do not match."""
-    command = _strip_comments(_strip_heredocs(command)).replace('\\\n', ' ')
+    command = _prepare(_strip_heredocs(command))
     lexer = shlex.shlex(command, posix=True, punctuation_chars=PUNCTUATION)
     lexer.whitespace = ' \t\r'  # a newline separates commands
     lexer.whitespace_split = True
@@ -102,6 +114,8 @@ def _segments(command):
         if token and not token.strip(PUNCTUATION):
             if REDIRECTION_RE.match(token):
                 skip_word = True
+                if words and words[-1].isdigit():
+                    words.pop()  # the 2 of 2>file
                 continue
             skip_word = False
             separator = token.strip('\n')
@@ -111,7 +125,7 @@ def _segments(command):
         elif skip_word:
             skip_word = False
         else:
-            words.append(token)
+            words.append(token.translate(_SHOW))
     if words:
         segments.append((words, ''))
     return segments
@@ -198,11 +212,22 @@ def _toplevel(path):
     return os.path.abspath(top)
 
 
+def _command_word(words):
+    """The command of a segment, after assignments and shell keywords."""
+    for word in words:
+        if word in ('{', '!', 'then', 'do', 'else', 'if', 'while', 'until',
+                    'builtin', 'command', 'time'):
+            continue
+        if not re.match(r'^[A-Za-z_]\w*=', word):
+            return word
+    return ''
+
+
 def _leading_cd(segments):
     """The directory of a leading `cd <dir> &&`: '' without any cd, None when
     it cannot be determined."""
     cds = [i for i, (words, _) in enumerate(segments)
-           if any(word in ('cd', 'pushd', 'popd') for word in words)]
+           if _command_word(words) in ('cd', 'pushd', 'popd')]
     if not cds:
         return ''
     words, separator = segments[0]

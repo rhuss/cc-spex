@@ -636,6 +636,12 @@ rb_write "$RB_FILE" "$EVIL" 3 pending
 rb_run "$FLOW_STATE"
 assert_equals "status is an expression: segment hidden" "$FLOW_LINE" "$RB_OUT"
 assert_equals "status is an expression: nothing was executed" "no" "$([ -e "$RB_DIR/owned" ] && echo yes || echo no)"
+if [ "$(id -u)" != "0" ]; then
+  rb_write "$RB_FILE" drafted 3 pending
+  chmod 000 "$RB_FILE"
+  rb_run "$FLOW_STATE"
+  assert_equals "unreadable runbook: segment hidden, no error text" "$FLOW_LINE" "$RB_OUT"
+fi
 rm -rf "$RB_DIR"
 
 echo ""
