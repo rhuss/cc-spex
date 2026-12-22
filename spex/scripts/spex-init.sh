@@ -594,8 +594,11 @@ install_extensions() {
   # never turns on a newly installed spex-detach.
   if [ "$use_declaration" = true ] || [ "$detach_before" != "true" ]; then
     if [ "$(jq -r '.extensions["spex-detach"].enabled // false' "$registry" 2>/dev/null)" = "true" ]; then
-      specify extension disable spex-detach >/dev/null 2>&1 ||
-        echo "WARNING: could not disable extension 'spex-detach'" >&2
+      if ! specify extension disable spex-detach >/dev/null 2>&1; then
+        echo "ERROR: could not disable extension 'spex-detach'; it was not enabled before" >&2
+        # With a declaration, applying it below decides
+        [ "$use_declaration" = true ] || rc=1
+      fi
     fi
   fi
 

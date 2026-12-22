@@ -131,6 +131,7 @@ case "$1 $2" in
     [ "$3" != git ] || exit 1
     set_enabled "$3" true; exit 0 ;;
   "extension disable")
+    [ "${STUB_FAIL_DISABLE:-}" != "$3" ] || exit 1
     set_enabled "$3" false; exit 0 ;;
 esac
 exit 0
@@ -208,6 +209,22 @@ run_refresh
 assert_eq "exit code 3" "3" "$RC"
 assert_eq "config byte-identical" "$BEFORE" "$(config_hash)"
 assert_not_contains "no stealth output" "tealth mode" "$OUT"
+
+echo "Test: refresh fails when an extension that was disabled stays enabled"
+make_project false
+STUB_FAIL_DISABLE=spex-teams run_refresh
+assert_eq "exit code 1" "1" "$RC"
+assert_contains "names the extension" "ERROR: could not disable extension 'spex-teams' again" "$OUT"
+assert_not_contains "no RESTART_REQUIRED" "RESTART_REQUIRED" "$OUT"
+make_project false
+jq 'del(.extensions["spex-detach"])' "$PROJ/.specify/extensions/.registry" > "$TMPROOT/registry"
+mv "$TMPROOT/registry" "$PROJ/.specify/extensions/.registry"
+rm -r "$PROJ/.specify/extensions/spex-detach"
+STUB_FAIL_DISABLE=spex-detach run_refresh
+assert_eq "a new spex-detach: exit code 1" "1" "$RC"
+assert_contains "a new spex-detach: named" "ERROR: could not disable extension 'spex-detach'" "$OUT"
+assert_not_contains "a new spex-detach: no RESTART_REQUIRED" "RESTART_REQUIRED" "$OUT"
+assert_eq "a new spex-detach: stealth mode hides nothing" "0" "$(entry_count "specs/")"
 
 echo "Test: refresh without a config installs the template"
 make_project true
