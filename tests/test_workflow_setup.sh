@@ -560,6 +560,24 @@ assert_init_failed "failed first setup" "spex-teams add failed in this test"
 [ ! -e "$first/.specify/spex.json" ] || fail "failed first setup: a declaration was written"
 echo "PASS: a failed first setup leaves no optional extension enabled"
 
+# --- Spec 063 FR-027: a source whose scripts lost their executable bit -------
+
+NOEXEC_SRC="$SCRATCH/noexec-source"
+mkdir -p "$NOEXEC_SRC"
+cp -R "$REPO_ROOT/spex/." "$NOEXEC_SRC/"
+find "$NOEXEC_SRC/scripts" -type f -exec chmod a-x {} +
+noexec="$(new_project noexec-source)"
+for integration in claude codex; do
+  noexec_out="$(setup_in "$noexec" "$NOEXEC_SRC" -i "integration=$integration" -i extensions=spex-gates -i security=safe)" ||
+    fail "no executable bits ($integration): setup failed: $noexec_out $(cat "$noexec.log")"
+  assert_completed "no executable bits ($integration)" "$noexec_out"
+  assert_enabled "no executable bits ($integration)" "$noexec" "spex-gates"
+done
+# A refresh also runs the migration of an outdated declaration.
+noexec_out="$(setup_in "$noexec" "$NOEXEC_SRC")" || fail "no executable bits (refresh): setup failed: $noexec_out"
+assert_completed "no executable bits (refresh)" "$noexec_out"
+echo "PASS: setup completes from a source whose scripts have no executable bit"
+
 # --- Spec 061: permission rules (FR-002, FR-004, FR-010) --------------------
 
 LEGACY_RULES_JQ='[.permissions.allow[] | select(. == "Bash(*)" or . == "Read(*)" or . == "Edit(*)" or . == "Write(*)")] | length == 0'

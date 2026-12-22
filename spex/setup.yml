@@ -87,16 +87,18 @@ steps:
       REGISTRY=".specify/extensions/.registry"
       EXTENSIONS="{{ inputs.extensions }}"
       if [ -z "$EXTENSIONS" ] && [ -f .specify/spex.json ] && [ -f "$REGISTRY" ]; then
-        "$SOURCE/scripts/spex-setup-profile.py" migrate-detach --root "$(pwd)" --before "$REGISTRY" || exit 1
+        python3 "$SOURCE/scripts/spex-setup-profile.py" migrate-detach --root "$(pwd)" --before "$REGISTRY" || exit 1
       fi
       printf "ok"
 
+  # Every script of the source runs through its interpreter: a plugin cache or
+  # an unpacked archive may have lost the executable bits.
   - id: resolve-request
     type: shell
     run: |
       SOURCE="{{ steps.validate-source.output.stdout }}"
       TOOL="$SOURCE/scripts/spex-setup-profile.py"
-      [ -x "$TOOL" ] || { echo "ERROR: setup profile utility unavailable: $TOOL" >&2; exit 1; }
+      [ -r "$TOOL" ] || { echo "ERROR: setup profile utility unavailable: $TOOL" >&2; exit 1; }
       set -- resolve --root "$(pwd)"
       INTEGRATION="{{ inputs.integration }}"
       EXTENSIONS="{{ inputs.extensions }}"
@@ -108,7 +110,7 @@ steps:
       if [ -z "$SECURITY" ] && [ -n "$LEGACY_PERMISSIONS" ]; then
         set -- "$@" --legacy-permissions "$LEGACY_PERMISSIONS"
       fi
-      "$TOOL" "$@"
+      python3 "$TOOL" "$@"
 
   - id: detect-agent
     type: shell
@@ -161,7 +163,7 @@ steps:
         recommended|all) set -- --mode "$MODE" ;;
         *) set -- --extensions "spex,$MODE" ;;
       esac
-      RESOLVED=$("$SOURCE/scripts/spex-setup-profile.py" resolve --root "$(pwd)" "$@") || exit 1
+      RESOLVED=$(python3 "$SOURCE/scripts/spex-setup-profile.py" resolve --root "$(pwd)" "$@") || exit 1
       printf '%s' "$RESOLVED" | jq -j '.extensions | join(",")'
 
   - id: security-mode
@@ -466,10 +468,10 @@ steps:
       SOURCE="{{ steps.validate-source.output.stdout }}"
       TOOL="$SOURCE/scripts/spex-setup-profile.py"
       HARNESS=$(printf '%s' '{{ steps.resolve-request.output.stdout }}' | jq -r '.harness')
-      "$TOOL" resolve --root "$(pwd)" --harness "$HARNESS" \
+      python3 "$TOOL" resolve --root "$(pwd)" --harness "$HARNESS" \
         --extensions "{{ steps.selected-extensions.output.stdout }}" \
         --security "{{ steps.selected-security.output.stdout }}" |
-        "$TOOL" persist --root "$(pwd)" >/dev/null
+        python3 "$TOOL" persist --root "$(pwd)" >/dev/null
       echo "Saved requested setup to .specify/spex.json" >&2
       printf "ok"
 
@@ -538,7 +540,7 @@ steps:
           type: shell
           run: |
             SOURCE="${SPEX_SOURCE:-$SPECKIT_WORKFLOW_DIR}"
-            if ! RESULT=$("$SOURCE/scripts/configure-codex-project.py" --root "$(pwd)" \
+            if ! RESULT=$(python3 "$SOURCE/scripts/configure-codex-project.py" --root "$(pwd)" \
               --security "{{ steps.selected-security.output.stdout }}"); then
               printf '%s\n' "$RESULT" >&2
               echo "ERROR: Codex project configuration was refused." >&2
