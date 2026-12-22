@@ -97,7 +97,7 @@ tests/
 
 1. **Group 1** (FR-001 to FR-005), **group 2** (FR-006 to FR-013), **group 3** (FR-014 to FR-016), **group 4** (FR-017, FR-018), **group 5** (FR-019 to FR-022), **group 6** (FR-023, FR-024): one or more commits per group. The commit body lists the inbox names it closes.
 2. **Group 7** (FR-025 to FR-033): one commit per item. `tests/test_multi_harness.sh` runs after each.
-3. **Inbox cleanup** (FR-035), then the **CHANGELOG** (FR-034) as the last commit.
+3. **Inbox cleanup** (FR-035), one full test run with its fixes, then the **CHANGELOG** (FR-034) as the last commit.
 
 Per change: write the failing test, make the change in `spex/scripts/`, run `make sync-scripts`, run only the affected suites. One full run happens at the end.
 
@@ -106,6 +106,7 @@ Per change: write the failing test, make the change in `spex/scripts/`, run `mak
 | Risk | Handling |
 |---|---|
 | Status line output changes for valid states | record the output for all states in the existing fixtures before the change and compare bytes |
+| A leftover marker lets ship skip its review | ship clears the marker on create, on resume and before stage 7, and repeats a skipped review |
 | The commit parser changes behavior for unusual commands | everything it cannot parse falls back to today's result; table-driven tests |
 | Moving the git check breaks first-time setup | multi-harness and workflow suites cover a first setup; the check runs after `specify init` |
 | Splitting the slowest suite drops cases | compare the list of `PASS` lines before and after |

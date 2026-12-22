@@ -19,12 +19,12 @@ Recorded 2026-12-22T13:18:15Z at commit 95e01b2 for specs/063-idea-inbox-hardeni
 
 ## `spex-runbook-fixture.sh start`
 
-When recording fails: the fixture is stopped, stderr says `start: could not record fixture '<name>'; it was stopped again`, exit 1. When stopping fails too: `start: fixture '<name>' is still running and not recorded; stop it with: <teardown>`.
+When recording fails: the fixture is stopped, then checked. A fixture that is no longer running counts as stopped, also when it had already exited. Stderr says `start: could not record fixture '<name>'; it was stopped again`, exit 1. When stopping fails too: `start: fixture '<name>' is still running and not recorded; stop it with: <teardown>`.
 
 ## `spex-flow-state.sh nested-implement <begin|active|end>`
 
 - `begin`: writes the marker, no output, exit 0.
-- `active`: exit 0 when active, and prints `Review skipped: evolve is running an implementation inside a code review. If that run was interrupted, clear the marker with: spex-flow-state.sh nested-implement end`. Exit 1 without output otherwise.
+- `active`: exit 0 when active, and prints `Review skipped: evolve is running an implementation inside a code review. If that run was interrupted, clear the marker with /speckit-spex-clear or: sh <path of this script> nested-implement end`. Exit 1 without output otherwise.
 - `end`: removes the marker, exit 0, also when there is none.
 
 ## `spex/scripts/hooks/shared/commit_target.py <session-dir>`
@@ -44,6 +44,8 @@ Reads the command from stdin. Prints exactly three lines and exits 0: kind, dire
 | `git -C /missing commit` | none | |
 | `echo "git commit"` | session (as today) | |
 | `git status` | none | |
+| `git commit-graph write` | none | |
+| `git commit -C HEAD` | session (`-C` after `commit` is an option of commit) | |
 
 ## `spex-ensure-git-extension.sh <comma-separated selection>`
 
@@ -51,7 +53,7 @@ Exit 0 when the selection has no `spex-worktrees`, or when `git` is or could be 
 
 ## `spex-worktree.sh finalize | adopt`
 
-In the main checkout, on a branch with a worktree prepared for exactly that name: hand back the state, remove the unused worktree, move the branch into a new one. `finalize` prints `WORKTREE_ADOPTED`, `adopt` prints `WORKTREE_CREATED`. With changes in the prepared worktree: `WORKTREE_SKIPPED reason=prepared-worktree-exists`, nothing changes.
+In the main checkout only, on a branch with a worktree prepared for exactly that name: hand back the state, remove the unused worktree, move the branch into a new one. `finalize` prints `WORKTREE_ADOPTED`, `adopt` prints `WORKTREE_CREATED`. With changes in the prepared worktree: `WORKTREE_SKIPPED reason=prepared-worktree-exists`, nothing changes.
 
 ## `spex-persistence-model.sh [constitution-file]`
 
@@ -59,7 +61,7 @@ Prints one of `flow-back`, `flow-forward`, `living-spec`, `not-declared`. Defaul
 
 ## `bootstrap.sh` and `codex-progress.sh`
 
-Source order: `SPEX_SOURCE`, then the bundled tree. When `./spex/setup.yml` and `./spex/extensions/spex` exist and `SPEX_SOURCE` is unset, `bootstrap.sh` prints on stderr: `NOTE: ./spex looks like a Spex source but is not used. To set up from it, run again with SPEX_SOURCE=./spex.`
+Source order: `SPEX_SOURCE`, then the bundled tree. When `./spex/setup.yml` and `./spex/extensions/spex` exist and `SPEX_SOURCE` is unset, `bootstrap.sh` prints on stderr: `NOTE: ./spex looks like a Spex source but is not used. To set up from it, run again with SPEX_SOURCE=./spex.` The note is not printed when the bundled source is that same directory.
 
 ## `tests/run-suites.sh [-j N] [--list] [name ...]`
 
