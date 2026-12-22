@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "harness": "codex",
+  "harness": "claude",
   "extensions": [
     "spex",
     "spex-gates",
