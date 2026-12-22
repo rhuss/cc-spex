@@ -180,6 +180,38 @@ read_extensions() {
   fi
 }
 
+# --- Runbook header ---
+# Prints "<total> <pending> <status>" for a runbook with a valid header, and
+# nothing otherwise. The header format belongs to serialize_frontmatter() in
+# spex-runbook-status.py, which also states the rule for a valid header.
+# tests/test_runbook_readers.sh checks that all readers follow it. This one is
+# awk, because starting Python on every refresh is too slow.
+read_runbook() { # <runbook file>
+  LC_ALL=C awk '
+    { sub(/\r$/, "") }
+    NR == 1 { if ($0 != "---") exit; next }
+    /^---/ { closed = 1; exit }
+    /^[ \t]*$/ { next }
+    !/^[A-Za-z0-9_]+:/ { exit }
+    {
+      colon = index($0, ":")
+      value = substr($0, colon + 1)
+      gsub(/^[ \t]+|[ \t]+$/, "", value)
+      header[substr($0, 1, colon - 1)] = value # the last one wins
+    }
+    END {
+      total = header["steps_total"]
+      if (!closed || !("status" in header) || !("mode" in header) || !("step_results" in header)) exit
+      if (total !~ /^(0|[1-9][0-9]*)$/ || length(total) > 6) exit
+      n = split(header["step_results"], results, ",")
+      for (i = 1; i <= n; i++) {
+        if (results[i] == "pending") pending++
+        else if (results[i] !~ /^[ \t]*(passed|failed|skipped|pending)?[ \t]*$/) exit
+      }
+      print total, pending + 0, header["status"]
+    }' < "$1" 2>/dev/null
+}
+
 # --- Flow mode ---
 render_flow() {
   # Extract all flow fields in one jq call (use pipe delimiter, not @tsv,
@@ -273,21 +305,17 @@ render_flow() {
   fi
 
   # Walkthrough indicator (WT), derived from runbook status for the feature.
-  # Hidden when no runbook exists. Resolve the status script next to this one.
-  local gate_wt=""
-  local RUNBOOK_STATUS
-  RUNBOOK_STATUS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/spex-runbook-status.sh"
-  if [ -x "$RUNBOOK_STATUS" ] && [ -n "$spec_dir" ]; then
-    local proj_root wt_json wt_exists wt_status
-    proj_root=$(dirname "$(dirname "$STATE_FILE")")
-    wt_json=$("$RUNBOOK_STATUS" show "$proj_root/$spec_dir" --no-git 2>/dev/null)
-    wt_exists=$(echo "$wt_json" | jq -r '.exists' 2>/dev/null)
-    if [ "$wt_exists" = "true" ]; then
-      wt_status=$(echo "$wt_json" | jq -r '.status' 2>/dev/null)
-      local wt_total wt_pending wt_done
-      wt_total=$(echo "$wt_json" | jq -r '.steps.total // 0' 2>/dev/null)
-      wt_pending=$(echo "$wt_json" | jq -r '.steps.pending // 0' 2>/dev/null)
+  # Hidden when no runbook exists or its header is not valid.
+  local gate_wt="" runbook proj_root
+  proj_root=$(dirname "$(dirname "$STATE_FILE")")
+  for runbook in "$proj_root/$spec_dir/RUNBOOK.md" "$proj_root/$spec_dir/.walkthrough/RUNBOOK.md"; do
+    [ -f "$runbook" ] || continue
+    local wt_total="" wt_pending="" wt_status="" wt_done
+    read -r wt_total wt_pending wt_status < <(read_runbook "$runbook")
+    if is_num "$wt_total" 6 && is_num "$wt_pending" 6; then
       wt_done=$((wt_total - wt_pending))
+      # More open steps than steps: there is no count to show
+      [ "$wt_done" -ge 0 ] || case "$wt_status" in passed|failed|in_progress) wt_status="" ;; esac
       case "$wt_status" in
         passed)      gate_wt="${GREEN}WT ✓ ${wt_done}/${wt_total}${RESET}" ;;
         failed)      gate_wt="${RED}WT ✗ ${wt_done}/${wt_total}${RESET}" ;;
@@ -296,7 +324,8 @@ render_flow() {
         stale)       gate_wt="${YELLOW}WT ⟳ 0/${wt_total}${RESET}" ;;
       esac
     fi
-  fi
+    break
+  done
 
   # Build output
   local gate_section="${gate_c} ${gate_s} ${gate_p} ${gate_r}"

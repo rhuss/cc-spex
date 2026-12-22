@@ -45,26 +45,35 @@ SECRET_PATTERNS = [
 ]
 
 
-def parse_frontmatter(text):
-    """Return (ok, steps_total_or_None)."""
-    if not text.startswith("---"):
-        return False, None
-    m = re.match(r"^---\n(.*?)\n---\n?", text, re.DOTALL)
-    if not m:
-        return False, None
-    steps_total = None
-    for line in m.group(1).splitlines():
-        if not line.strip():
+# The header format belongs to serialize_frontmatter() in
+# spex-runbook-status.py, which also states the rule for a valid header.
+# tests/test_runbook_readers.sh checks that all readers follow it.
+REQUIRED_KEYS = ("status", "mode", "steps_total", "step_results")
+STEPS_TOTAL_RE = re.compile(r"(0|[1-9][0-9]{0,5})")
+
+
+def parse_frontmatter(lines):
+    """Return (steps_total, None) or (None, what is wrong)."""
+    bad = "missing or unparseable frontmatter"
+    if lines[0] != "---":
+        return None, bad
+    end = next((i for i, line in enumerate(lines) if i and line.startswith("---")), None)
+    if end is None:
+        return None, bad
+    fm = {}
+    for line in lines[1:end]:
+        if not line.strip(" \t"):
             continue
-        mm = re.match(r"^([A-Za-z0-9_]+):\s?(.*)$", line)
+        mm = re.match(r"([A-Za-z0-9_]+):(.*)", line, re.DOTALL)
         if not mm:
-            return False, None
-        if mm.group(1) == "steps_total":
-            try:
-                steps_total = int(mm.group(2))
-            except ValueError:
-                return True, None
-    return True, steps_total
+            return None, bad
+        fm[mm.group(1)] = mm.group(2).strip(" \t")
+    if not STEPS_TOTAL_RE.fullmatch(fm.get("steps_total", "")):
+        return None, "steps_total missing or not an integer"
+    missing = [k for k in REQUIRED_KEYS if k not in fm]
+    if missing:
+        return None, "missing in frontmatter: {}".format(", ".join(missing))
+    return int(fm["steps_total"]), None
 
 
 def main(argv):
@@ -73,8 +82,9 @@ def main(argv):
         return 2
     path = argv[0]
     try:
-        with open(path, encoding="utf-8") as f:
-            text = f.read()
+        # Invalid UTF-8 is kept as it is; newline="" keeps a lone carriage return
+        with open(path, encoding="utf-8", errors="surrogateescape", newline="") as f:
+            text = f.read().replace("\r\n", "\n")
     except OSError:
         sys.stderr.write("runbook file not found: {}\n".format(path))
         return 2
@@ -84,11 +94,9 @@ def main(argv):
 
     # 1. Frontmatter + steps_total vs heading count
     heading_idx = [i for i, l in enumerate(lines) if STEP_HEADING.match(l)]
-    fm_ok, steps_total = parse_frontmatter(text)
-    if not fm_ok:
-        findings.append(("frontmatter", 1, "missing or unparseable frontmatter"))
-    elif steps_total is None:
-        findings.append(("frontmatter", 1, "steps_total missing or not an integer"))
+    steps_total, problem = parse_frontmatter(lines)
+    if problem:
+        findings.append(("frontmatter", 1, problem))
     elif steps_total != len(heading_idx):
         findings.append(("frontmatter", 1, "steps_total {} does not match {} step headings".format(
             steps_total, len(heading_idx))))
@@ -149,4 +157,6 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="backslashreplace")  # findings quote lines
     sys.exit(main(sys.argv[1:]))

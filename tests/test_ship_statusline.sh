@@ -573,6 +573,71 @@ tamper_run '{"mode":"watch","pr_number":42,"watch_started_at":"2026-01-01T00:00:
 assert_contains "missing timeout still warns after 30 minutes" "⏰" "$TAMPER_OUT"
 rm -rf "$TAMPER_DIR"
 
+# --- Walkthrough segment without Python (spec 063 FR-014) ---
+
+RB_DIR=$(mktemp -d); RB_DIR="$(cd "$RB_DIR" && pwd -P)"
+mkdir -p "$RB_DIR/.specify" "$RB_DIR/specs/001-x/.walkthrough" "$RB_DIR/bin"
+touch "$RB_DIR/specs/001-x/spec.md"
+for name in python3 python py; do
+  printf '#!/bin/sh\necho "%s $*" >> "%s/python-calls"\nexit 1\n' "$name" "$RB_DIR" > "$RB_DIR/bin/$name"
+  chmod +x "$RB_DIR/bin/$name"
+done
+rb_write() { # <file> <status> <steps_total> <step_results>
+  printf -- '---\nstatus: %s\nmode: light\nsteps_total: %s\nstep_results: %s\n---\n\nbody\n' "$2" "$3" "$4" > "$1"
+}
+# rb_run <state-json>: sets RB_OUT to stdout and stderr, without colors
+rb_run() {
+  printf '%s' "$1" > "$RB_DIR/.specify/.spex-state"
+  RB_OUT=$(cd "$RB_DIR" && PATH="$RB_DIR/bin:$PATH" timeout 10 env -u CLAUDE_PROJECT_DIR \
+    SHIP_STATE_FILE="$RB_DIR/.specify/.spex-state" bash "$STATUSLINE" </dev/null 2>&1 \
+    | sed $'s/\033\\[[0-9;]*m//g') || true
+}
+FLOW_STATE='{"mode":"flow","spec_dir":"specs/001-x"}'
+FLOW_LINE="🧬 spex spec ✓ plan ○ tasks ○ impl ○ | C ○ S ○ P ○ R ○"
+RB_FILE="$RB_DIR/specs/001-x/RUNBOOK.md"
+
+echo "Test: no Python process in any mode"
+rb_write "$RB_FILE" in_progress 3 passed,pending,pending
+rb_run "$FLOW_STATE"
+assert_equals "flow with a runbook" "$FLOW_LINE WT 1/3" "$RB_OUT"
+rb_run '{"mode":"ship","stage":"plan","stage_index":3,"total_stages":8}'
+assert_contains "ship" "4/8" "$RB_OUT"
+rb_run "{\"mode\":\"watch\",\"pr_number\":42,\"watch_started_at\":\"$WATCH_START\"}"
+assert_contains "watch" "PR #42" "$RB_OUT"
+assert_equals "Python was never started" "" "$(cat "$RB_DIR/python-calls" 2>/dev/null)"
+
+echo "Test: runbooks with many steps and in the scratch folder"
+rb_write "$RB_FILE" in_progress 100 "$(awk 'BEGIN { for (i = 1; i <= 100; i++) printf "%s%s", (i > 1 ? "," : ""), (i <= 60 ? "passed" : "pending") }')"
+rb_run "$FLOW_STATE"
+assert_equals "100 steps" "$FLOW_LINE WT 60/100" "$RB_OUT"
+rm "$RB_FILE"
+rb_write "$RB_DIR/specs/001-x/.walkthrough/RUNBOOK.md" passed 2 passed,skipped
+rb_run "$FLOW_STATE"
+assert_equals "runbook in .walkthrough" "$FLOW_LINE WT ✓ 2/2" "$RB_OUT"
+rb_write "$RB_FILE" drafted 5 pending,pending,pending,pending,pending
+rb_run "$FLOW_STATE"
+assert_equals "RUNBOOK.md comes first" "$FLOW_LINE WT ◌ 0/5" "$RB_OUT"
+
+echo "Test: a tampered runbook hides only the walkthrough segment"
+EVIL="a[\$(touch $RB_DIR/owned)]"
+rb_hidden() { # <description> <steps_total> <step_results>
+  rb_write "$RB_FILE" in_progress "$2" "$3"
+  rb_run "$FLOW_STATE"
+  assert_equals "$1: segment hidden" "$FLOW_LINE" "$RB_OUT"
+  assert_equals "$1: nothing was executed" "no" "$([ -e "$RB_DIR/owned" ] && echo yes || echo no)"
+  rm -f "$RB_DIR/owned"
+}
+rb_hidden "steps_total is an expression" "$EVIL" pending
+rb_hidden "steps_total is oversized" 99999999999999999999 pending
+rb_hidden "steps_total with a leading zero" 08 pending
+rb_hidden "step_results holds an expression" 3 "passed,$EVIL,pending"
+rb_hidden "more open steps than steps" 1 pending,pending
+rb_write "$RB_FILE" "$EVIL" 3 pending
+rb_run "$FLOW_STATE"
+assert_equals "status is an expression: segment hidden" "$FLOW_LINE" "$RB_OUT"
+assert_equals "status is an expression: nothing was executed" "no" "$([ -e "$RB_DIR/owned" ] && echo yes || echo no)"
+rm -rf "$RB_DIR"
+
 echo ""
 echo "Results: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

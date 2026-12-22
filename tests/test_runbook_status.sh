@@ -412,6 +412,27 @@ assert_eq "reports reset false" "false" "$(echo "$NO_OUT" | jq -r .reset)"
 assert_eq "no runbook created" "absent" "$([ -f specs/054-x/RUNBOOK.md ] && echo present || echo absent)"
 cleanup
 
+# ─── Test: step keeps bytes that are not valid UTF-8 (spec 063 FR-015) ───
+echo "=== Test: invalid UTF-8 in a runbook ==="
+setup_test_repo
+mkdir -p specs/054-x
+printf '# Try it: Thing\n\nbody \377\376 end\n\fform feed\n' > specs/054-x/RUNBOOK.md
+"$STATUS" init specs/054-x/RUNBOOK.md --feature 054-x --mode light --steps 2
+"$STATUS" step specs/054-x/RUNBOOK.md 1 passed >/dev/null
+"$STATUS" mode specs/054-x/RUNBOOK.md full
+"$STATUS" reset specs/054-x >/dev/null
+printf 'body \377\376 end\n\fform feed\n' > expected-body
+assert_eq "the body is written back unchanged" "same" \
+  "$(tail -n 2 specs/054-x/RUNBOOK.md | cmp -s - expected-body && echo same || echo different)"
+assert_eq "the runbook is still readable" "stale" "$("$STATUS" show specs/054-x --no-git | jq -r .status)"
+for n in -1 1000000; do
+  RC=0; "$STATUS" init specs/054-x/RUNBOOK.md --feature 054-x --mode light --steps "$n" 2>/dev/null || RC=$?
+  assert_eq "init rejects $n steps" "2" "$RC"
+  RC=0; "$STATUS" steps specs/054-x/RUNBOOK.md "$n" 2>/dev/null || RC=$?
+  assert_eq "steps rejects $n" "2" "$RC"
+done
+cleanup
+
 # ─── Test: locate rejects spec directories outside the project (spec 063 FR-005) ───
 echo "=== Test: locate stays inside the project ==="
 locate_rejected() { # description spec-dir directory-that-must-not-get-a-scratch-folder

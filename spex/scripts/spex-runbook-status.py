@@ -176,38 +176,56 @@ def changed_files(ref_commit):
 
 # ─── Frontmatter ───
 
+# serialize_frontmatter() below owns the header format. Two more scripts read it
+# and apply the same rule: spex-runbook-check.py and spex-ship-statusline.sh.
+# tests/test_runbook_readers.sh keeps them together.
+#
+# The rule: the first line is `---`, and the header ends at the next line that
+# starts with `---`. Every other line is blank or `key:` with an optional value.
+# The last one of a repeated key wins, and spaces around a value do not count.
+# REQUIRED_KEYS exist, and steps_total is a plain decimal number.
+STEPS_TOTAL_RE = re.compile(r"(0|[1-9][0-9]{0,5})")
+MAX_STEPS = 999999
+
+
+def read_text(path):
+    """Read a runbook. Bytes that are not valid UTF-8 are kept (surrogateescape)
+    and written back unchanged by write_runbook."""
+    with open(path, encoding="utf-8", errors="surrogateescape", newline="") as f:
+        return f.read().replace("\r\n", "\n")
+
+
 def split_frontmatter(text):
     """Return (status, fm_dict_or_None, body) where status is
     'none', 'ok', or 'invalid'."""
-    if not text.startswith("---"):
+    # Not splitlines(): it also splits at form feeds and other separators
+    lines = text.split("\n")
+    if lines[0] != "---":
         return "none", None, text
-    m = re.match(r"^---\n(.*?)\n---\n?(.*)$", text, re.DOTALL)
-    if not m:
+    end = next((i for i, line in enumerate(lines) if i and line.startswith("---")), None)
+    if end is None:
         return "none", None, text
-    fm_text, body = m.group(1), m.group(2)
+    rest = lines[end][3:]
+    body = "\n".join(([rest] if rest else []) + lines[end + 1:])
     fm = {}
-    for line in fm_text.splitlines():
-        if not line.strip():
+    for line in lines[1:end]:
+        if not line.strip(" \t"):
             continue
-        mm = re.match(r"^([A-Za-z0-9_]+):\s?(.*)$", line)
+        mm = re.match(r"([A-Za-z0-9_]+):(.*)", line, re.DOTALL)
         if not mm:
             return "invalid", None, body
-        fm[mm.group(1)] = mm.group(2)
+        fm[mm.group(1)] = mm.group(2).strip(" \t")
     return "ok", fm, body
 
 
 def parse_runbook(path):
     """Return ('ok', fm, body) or ('unreadable', None, None)."""
-    with open(path, encoding="utf-8") as f:
-        text = f.read()
-    status, fm, body = split_frontmatter(text)
+    status, fm, body = split_frontmatter(read_text(path))
     if status != "ok":
         return "unreadable", None, None
     if not all(k in fm for k in REQUIRED_KEYS):
         return "unreadable", None, None
-    try:
-        int(fm["steps_total"])
-    except (ValueError, TypeError):
+    if not STEPS_TOTAL_RE.fullmatch(fm["steps_total"]):
         return "unreadable", None, None
     return "ok", fm, body
 
@@ -285,7 +303,7 @@ def write_runbook(path, fm, body):
     content = serialize_frontmatter(fm) + "\n" + body2.lstrip("\n")
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path) or ".")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
+        with os.fdopen(fd, "w", encoding="utf-8", errors="surrogateescape") as f:
             f.write(content)
         os.replace(tmp, path)
     except Exception:
@@ -395,13 +413,16 @@ def do_init(args):
     except ValueError:
         sys.stderr.write("init: --steps must be an integer\n")
         sys.exit(2)
+    if not 0 <= n <= MAX_STEPS:
+        sys.stderr.write("init: --steps must be between 0 and {}\n".format(MAX_STEPS))
+        sys.exit(2)
     if not os.path.isfile(runbook):
         sys.stderr.write("init: runbook file not found: {}\n".format(runbook))
         sys.exit(1)
-    with open(runbook, encoding="utf-8") as f:
-        text = f.read()
-    _, _, body = split_frontmatter(text)
+    _, _, body = split_frontmatter(read_text(runbook))
     fm = {
+        # Nothing reads the version yet. It is there for a later change of the
+        # format: a reader can then tell old runbooks from new ones.
         "runbook_version": 1,
         "feature": feature,
         "status": "drafted",
@@ -466,6 +487,9 @@ def do_steps(args):
         n = int(n_str)
     except ValueError:
         sys.stderr.write("steps: <n> must be an integer\n")
+        sys.exit(2)
+    if not 0 <= n <= MAX_STEPS:
+        sys.stderr.write("steps: <n> must be between 0 and {}\n".format(MAX_STEPS))
         sys.exit(2)
     fm, body = _load_or_die(runbook, 2)
     results = results_of(fm)
