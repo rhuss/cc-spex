@@ -103,10 +103,10 @@ None. The shared fingerprint change belongs to phase 4, because FR-006 and FR-00
 
 ## Phase 7: User Story 6, part 1 - Docs and shared text (P3, group 6)
 
-- [ ] T033 [P] [US6] Update the workflow flowchart in `README.md` (FR-023): from the finished implementation and from ship, submit leads to a pull request and finish lands the code. Check in `tests/test_command_texts.sh` that both commands are nodes with incoming edges.
-- [ ] T034 [US6] Save the current expanded `ship-progress` section (not the whole ship command) for Codex and OpenCode as fixtures in `tests/fixtures/ship-progress/` and add a byte comparison to `tests/test_adapt_ship_progress.sh` (FR-024). It must pass before and after T035.
-- [ ] T035 [US6] Move the common text to `spex/scripts/adapters/shared-fragments.json` and expand `{shared:<name>}` in `spex/scripts/spex-adapt-commands.sh` (research R8). Tests: an unknown fragment is an error; an adapters directory without the file still works.
-- [ ] T036 [US6] Run the suites `test_adapt_ship_progress`, `test_command_texts` and `test_multi_harness`, and commit group 6.
+- [X] T033 [P] [US6] Update the workflow flowchart in `README.md` (FR-023): from the finished implementation and from ship, submit leads to a pull request and finish lands the code. Check in `tests/test_command_texts.sh` that both commands are nodes with incoming edges.
+- [X] T034 [US6] Save the current expanded `ship-progress` section (not the whole ship command) for Codex and OpenCode as fixtures in `tests/fixtures/ship-progress/` and add a byte comparison to `tests/test_adapt_ship_progress.sh` (FR-024). It must pass before and after T035.
+- [X] T035 [US6] Move the common text to `spex/scripts/adapters/shared-fragments.json` and expand `{shared:<name>}` in `spex/scripts/spex-adapt-commands.sh` (research R8). Tests: an unknown fragment is an error; an adapters directory without the file still works.
+- [X] T036 [US6] Run the suites `test_adapt_ship_progress`, `test_command_texts` and `test_multi_harness`, and commit group 6.
 
 ---
 

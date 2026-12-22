@@ -163,14 +163,19 @@ flowchart TD
 
     Verify -->|Yes| PhaseManager["phase-manager<br>Update REVIEWERS.md, create PR"]
     PhaseManager -->|"More phases"| Implement
-    PhaseManager -->|"All done"| ImplPR([PR #2+: Implementation])
+    PhaseManager -->|"All done"| Submit["/speckit-spex-submit<br>Push + create PR"]
+    PhaseManager -->|"All done, no PR"| Finish["/speckit-spex-finish<br>Verify + walkthrough + squash + merge"]
     Verify -->|Drift detected| Evolve["/speckit-spex-evolve<br>Reconcile"]
 
     Evolve -->|"Update spec"| ReviewSpec
     Evolve -->|"Fix code"| Implement
 
-    Ship -->|Chains all stages| ImplPR
+    Ship -->|"All stages done"| Submit
+    Ship -->|"All stages done, no PR"| Finish
 
+    Submit --> ImplPR([PR #2+: Implementation])
+    ImplPR -->|Approved| Finish
+    Finish --> Landed([Code on main])
 ```
 
 ## Quick Start

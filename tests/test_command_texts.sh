@@ -176,6 +176,22 @@ assert_has "it is repeated within the retry limit" "$STAGE_7" "limit of 2 retrie
 assert_has "evolve reads the persistence model through the script (063 FR-022)" \
   "$(section "$EVOLVE" "### Persistence model" | code_block)" "scripts/spex-persistence-model.sh"
 
+echo "=== The README flowchart ends with submit and finish (063 FR-023) ==="
+CHART=$(awk '/^```mermaid/ { on = 1; next } on && /^```/ { exit } on { print }' "$REPO_ROOT/README.md")
+has_edge() { # <description> <extended regular expression>
+  if printf '%s\n' "$CHART" | awk -v re="$2" '$0 ~ re { found = 1 } END { exit !found }'; then
+    pass "$1"
+  else
+    fail "$1"
+  fi
+}
+has_edge "submit is a node with an incoming edge" '^ *[A-Za-z]+ --.*Submit\\["/speckit-spex-submit'
+has_edge "finish is a node with an incoming edge" '^ *[A-Za-z]+ --.*Finish\\["/speckit-spex-finish'
+has_edge "ship leads to submit" '^ *Ship --.* Submit$'
+has_edge "ship leads to finish" '^ *Ship --.* Finish$'
+has_edge "submit leads to a pull request" '^ *Submit --> ImplPR'
+has_edge "finish lands the code" '^ *Finish --> Landed'
+
 echo ""
 echo "=== Results: $PASS passed, $FAIL failed ==="
 [ "$FAIL" -eq 0 ] || exit 1
