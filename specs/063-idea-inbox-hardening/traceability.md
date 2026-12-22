@@ -45,4 +45,4 @@ The stub `specify` in `test_init_worktrees_git.sh` learned `version`, a failing 
 
 ## Full test run
 
-Pending.
+2026-12-22 at 0f805e2 on macOS, `make test JOBS=1`: 33 suites passed, 0 failed, about 20 minutes. These are the 28 safe suites from 95e01b2 (SC-007) and 5 new ones: `test_command_texts`, `test_commit_target`, `test_persistence_model`, `test_run_suites` and `test_runbook_readers`. `make sync-scripts-check` passed. The suites have not been run on Linux.
