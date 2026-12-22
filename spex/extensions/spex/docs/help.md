@@ -130,7 +130,9 @@ spex EXTENSIONS (quality gates for spec-kit commands)
                         run /spex:init --refresh to register the new hook.
     /speckit-spex-worktrees-manage → list, finish, or cleanup worktrees
                         (prepare/finalize run as specify hooks, adopt moves
-                        an old-flow feature branch into a worktree, repair
+                        an old-flow feature branch into a worktree, also a
+                        branch with an exact name that a worktree was
+                        prepared for, repair
                         copies the spex setup into a manually created one
                         when the context hook warns it is missing)
                         Default location: .claude/worktrees/ (inside project)
@@ -214,6 +216,8 @@ spex COMMANDS (helpers and configuration)
                                 enable it). Setup names every extension it changed
                                 (after a direct workflow run:
                                 sh spex/scripts/spex-setup-report.sh).
+                                Without the git extension, a selection with
+                                spex-worktrees is refused before anything changes.
   $cc-spex-init               Codex: install or refresh spex from the Spex source bundled
                                 with the cc-spex Codex plugin (no clone, no download).
                                 A ./spex directory in the project is used only with
@@ -281,7 +285,9 @@ spex COMMANDS (helpers and configuration)
                               walkthrough stale (WT ⟳). Persistence model
                               (constitution): flow-back (default),
                               flow-forward, or living-spec.
-  /speckit-spex-clear         Clear stuck state, dismiss status line
+  /speckit-spex-clear         Clear stuck state, dismiss status line, remove the marker
+                                of an interrupted evolve (it would skip reviews for
+                                up to 2 hours)
   /speckit-spex-help          This quick reference
 
 CLOSING OUT A FEATURE (after review passes)
@@ -416,6 +422,10 @@ MULTI-AGENT SUPPORT
       Block:   {harness:key}...{/harness:key}  multi-line section replacement
     Blocks are processed first, then inline tokens. Leftover markers
     trigger post-adaptation warnings.
+
+    Text that several harnesses share is stored once in
+    spex/scripts/adapters/shared-fragments.json. A token value refers to
+    it as {shared:name}.
 
     Mapping tables (v2.0.0 schema, "tokens" object):
       spex/scripts/adapters/claude/command-map.json   (full)
