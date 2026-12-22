@@ -167,7 +167,11 @@ project.
    output of `sh <absolute path>/scripts/codex-progress.sh snippet` instead and
    continue.
 6. On no, run `sh <absolute path>/scripts/codex-progress.sh decline --root "<project root>"`
-   and show the hint it prints, even when it exits non-zero.
+   and show the hint it prints, even when it exits non-zero. Tell the user that
+   the "no" is stored in the project, as `codex_progress` in
+   `.specify/spex.json`, so it applies to everyone who uses the project and
+   nobody is asked again. To undo it, remove that key from `.specify/spex.json`
+   and run `$cc-spex-init` again.
 
 Never edit the Codex configuration yourself; always go through the script.
 

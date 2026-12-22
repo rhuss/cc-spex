@@ -213,6 +213,16 @@ make -C "$WORK/sync" sync-scripts >/dev/null 2>&1
 sync_check
 assert_eq "sync-scripts repairs it" "0" "$SYNC_RC"
 
+echo "=== A declined progress display applies to the whole project (063 FR-030) ==="
+CODEX_SKILL=$(cat "$REPO_ROOT/spex/codex/skills/cc-spex-init/SKILL.md")
+HELP_TEXT=$(cat "$REPO_ROOT/$HELP_SOURCE")
+for text in "$CODEX_SKILL" "$HELP_TEXT"; do
+  name=help; [ "$text" = "$HELP_TEXT" ] || name="Codex init skill"
+  assert_has "$name: names the key" "$text" "codex_progress"
+  assert_has "$name: it applies to everyone" "$text" "applies to everyone who uses the project"
+  assert_has "$name: how to undo it" "$(printf '%s' "$text" | tr '\n' ' ' | tr -s ' ')" "remove that key"
+done
+
 echo ""
 echo "=== Results: $PASS passed, $FAIL failed ==="
 [ "$FAIL" -eq 0 ] || exit 1

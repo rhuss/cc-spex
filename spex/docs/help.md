@@ -227,7 +227,9 @@ spex COMMANDS (helpers and configuration)
                                 After setup, asks once per project whether to add
                                 "task progress" to the Codex footer and terminal title
                                 (edits ~/.codex/config.toml or $CODEX_HOME/config.toml;
-                                a "no" is stored as codex_progress in .specify/spex.json)
+                                a "no" is stored as codex_progress in .specify/spex.json
+                                and applies to everyone who uses the project; remove
+                                that key and run $cc-spex-init again to be asked again)
   /speckit-spex-worktrees-manage  List active worktrees, finish, cleanup, or repair
                                 (repair copies the spex setup into a manually
                                 created worktree the context hook warned about)
