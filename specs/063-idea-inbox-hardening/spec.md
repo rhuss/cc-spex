@@ -14,6 +14,16 @@ Earlier deep reviews left 33 small findings in `brainstorm/idea-inbox.md`. 26 of
 
 "User" below means a developer who runs spex in a project. "Maintainer" means someone who works on spex itself.
 
+## Clarifications
+
+### Session 2026-12-22
+
+- Q: Which reviews may the nested implementation marker suppress? → A: Only a review that starts while evolve's own implementation run is active. The marker is removed when that run ends and expires after 2 hours.
+- Q: What does the status line show when a progress value is invalid? → A: Nothing for that segment. All other parts, a chained earlier status line included, behave as they do today for a missing value.
+- Q: Which commands count as a leading `cd`? → A: Only a command that starts with `cd <literal dir> &&` and contains no other `cd`. Further commands may stand between it and `git commit`, for example `cd <dir> && git add -A && git commit`.
+- Q: What happens to help text that differs between the two help files? → A: `spex/docs/help.md` is the source. A line that exists only in the other copy moves over only when it matches the current behavior.
+- Q: Should the branch take in the commits that are on `origin/main` but not on local `main` (PR #60)? → A: No. The branch starts from local `main` as agreed. Edits in the files that PR #60 also changes stay small, and the report names the expected conflicts.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - A recorded verification can be trusted (Priority: P1)
@@ -140,7 +150,7 @@ A maintainer runs all suites with one command, edits help text once, and sees th
 **Group 1: State and shell safety**
 
 - **FR-001** (flow-state-unconditional-update): At the end of review-code and of deep review, the "implemented" update MUST run whether or not the review-code gate update succeeded.
-- **FR-002** (claude-statusline-arithmetic-hardening): The status line MUST accept a value from a state file or runbook for a calculation only when it is a plain decimal number in the expected range. For an invalid value it MUST hide the affected segment and MUST NOT evaluate the value.
+- **FR-002** (claude-statusline-arithmetic-hardening): The status line MUST accept a value from a state file or runbook for a calculation only when it is a plain decimal number in the expected range. For an invalid value it MUST hide the affected segment, MUST NOT evaluate the value, and MUST leave the other parts of the line as they are for a missing value.
 - **FR-003** (claude-statusline-arithmetic-hardening): For valid state files the status line output MUST be byte-identical to the output before this feature, in ship, flow, watch and banner mode.
 - **FR-004** (fixture-start-record-atomicity): When a fixture was started but cannot be recorded, the start command MUST stop exactly that fixture, print an error that names it, and exit non-zero. If stopping fails too, the message MUST contain the manual teardown command.
 - **FR-005** (preserve-path-containment-guard): The runbook `locate` command MUST reject a spec directory whose resolved path is not inside the project, with a non-zero exit code and without creating anything.
@@ -150,7 +160,7 @@ A maintainer runs all suites with one command, edits help text once, and sees th
 - **FR-006** (fingerprint-algorithm-version): The verification record MUST store the version of the fingerprint algorithm. A record with a missing or different version MUST be reported as `stale`.
 - **FR-007** (fingerprint-file-mode): The code fingerprint MUST change when a file's executable bit changes. FR-006 and FR-007 MUST ship together, so existing records and runbooks turn stale only once.
 - **FR-008** (hook-project-script-fallback): Commit hooks MUST NOT run a verification script that the project provides. Without the plugin's own copy the code MUST count as not verified.
-- **FR-009** (hook-commit-target-cwd): The commit reminder MUST evaluate the checkout that the commit targets when the command names it with `git -C <dir>` or a leading `cd <dir> &&`. This covers the branch, the feature, the changed files and the record. In all other cases it MUST use the session's directory, as today.
+- **FR-009** (hook-commit-target-cwd): The commit reminder MUST evaluate the checkout that the commit targets when the command names it with `git -C <dir>` or starts with `cd <dir> &&` and contains no other `cd`. Further commands may stand between the `cd` and the commit. This covers the branch, the feature, the changed files and the record. In all other cases it MUST use the session's directory, as today.
 - **FR-010** (hook-commit-target-cwd): All harness variants of the commit reminder (Claude Code, Codex, OpenCode) MUST give the same answer for the same command and directory.
 - **FR-011** (verify-record-forgeable): When finish accepts a recorded pass instead of verifying, it MUST print when the pass was recorded, at which commit, and for which feature. A missing value MUST be shown as unknown.
 - **FR-012** (test-record-survives-clear): An automated test MUST prove that a recorded pass is still valid after the spex state file was created, changed and removed, and after `/speckit-spex-clear`'s cleanup script ran.
@@ -222,6 +232,7 @@ A maintainer runs all suites with one command, edits help text once, and sees th
 - The commit reminder stays a reminder. It never blocks a commit.
 - Items of group 7 are committed last and separately, so each can be reverted on its own.
 - Scripts are edited in `spex/scripts/` and copied to the extensions with the existing sync command.
+- Local `main` and `origin/main` have diverged: PR #60 is merged only on `origin/main`. Bringing them together is not part of this feature. PR #60 also changes the review-code, deep-review and submit commands, the `Makefile` and the CHANGELOG, so a later merge needs care there.
 - Development constraints for this run: at most one full test suite at a time, and never run `tests/test_marketplace_install.sh`, `make test-install` or `make release`.
 
 ## Out of Scope
