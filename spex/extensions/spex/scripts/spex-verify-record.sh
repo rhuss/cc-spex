@@ -30,9 +30,12 @@
 # Exit codes:
 #   fingerprint: 0 printed; 2 not a git repository or fingerprint unavailable
 #   begin: 0 stored; 2 not a git repository or fingerprint unavailable
-#   record: 0 written; 1 code changed since begin/--expect (nothing written);
+#   record: 0 written; 1 code changed since begin/--expect, or spex was updated
+#           since begin (nothing written, the output names the reason);
 #           2 not a git repository or fingerprint unavailable
-#   check:  0 verified; 1 stale, missing, or unreadable; 2 error
+#   check:  0 verified; 1 stale, missing, or unreadable; 2 error. "reason" is
+#           "fingerprint-version" for a record of another algorithm version
+#           (the commit hooks read that), else null
 #   describe: 0 verified, one line printed; 1 not verified, nothing printed; 2 error
 #   path:   0; 2 not a git repository
 #   clear:  0 (test and maintenance helper; /speckit-spex-clear must not call it,
@@ -236,12 +239,14 @@ cmd_record() {
 # Print the check result JSON and exit with the matching code. The recorded
 # values come from $rec, the record as JSON ("{}" when there is none to read).
 emit_check() {
-  state="$1"
+  state="$1" reason="${2:-}"
   printf '%s\n' "$rec" | jq \
     --arg state "$state" \
     --arg fingerprint "$fp" \
+    --arg reason "$reason" \
     'def value: if . == "" then null else . end;
      {state: $state,
+      reason: ($reason | value),
       fingerprint: $fingerprint,
       recorded: (.fingerprint | value),
       fingerprint_version: .fingerprint_version,
@@ -270,8 +275,11 @@ cmd_check() {
     rec="{}"
     emit_check unreadable
   fi
-  if ! printf '%s\n' "$rec" | jq -e --arg fp "$fp" --argjson version "$fp_version" \
-      '.fingerprint_version == $version and .fingerprint == $fp' >/dev/null 2>&1; then
+  if ! printf '%s\n' "$rec" | jq -e --argjson version "$fp_version" \
+      '.fingerprint_version == $version' >/dev/null 2>&1; then
+    emit_check stale fingerprint-version
+  fi
+  if ! printf '%s\n' "$rec" | jq -e --arg fp "$fp" '.fingerprint == $fp' >/dev/null 2>&1; then
     emit_check stale
   fi
   rec_feature=$(printf '%s\n' "$rec" | jq -r '.feature // ""')

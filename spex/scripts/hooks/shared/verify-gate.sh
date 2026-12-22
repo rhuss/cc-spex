@@ -43,10 +43,24 @@ case "$COMMAND" in
   *) allow ;; # the usual case, decided without starting another process
 esac
 
+# --- Settings for every git call below --------------------------------------
+# This hook runs git in the directory that the command names, before the user
+# has approved the command. A cloned repository can contain a directory that is
+# laid out like a bare repository, with a configuration that starts a program
+# (core.fsmonitor). pretool-gate.py does the same.
+case "${GIT_CONFIG_COUNT:-}" in
+  ''|*[!0123456789]*|0?*|????*) GIT_CONFIG_COUNT=0 ;;
+esac
+export "GIT_CONFIG_KEY_$GIT_CONFIG_COUNT=core.fsmonitor" "GIT_CONFIG_VALUE_$GIT_CONFIG_COUNT=false"
+GIT_CONFIG_COUNT=$((GIT_CONFIG_COUNT + 1))
+export "GIT_CONFIG_KEY_$GIT_CONFIG_COUNT=safe.bareRepository" "GIT_CONFIG_VALUE_$GIT_CONFIG_COUNT=explicit"
+export GIT_CONFIG_COUNT=$((GIT_CONFIG_COUNT + 1))
+
 # --- Which checkout does the commit go to? ---------------------------------
 HOOK_DIR="$(cd "$(dirname "$0")" && pwd)"
 TARGET=$(printf '%s' "$COMMAND" | sh "$HOOK_DIR/../python-resolve.sh" "$HOOK_DIR/commit_target.py" "$CWD" 2>/dev/null) || TARGET=""
-TARGET=$(printf '%s\n' "$TARGET" | sed 's/\r$//')
+CR=$(printf '\r') # not every sed knows \r
+TARGET=$(printf '%s\n' "$TARGET" | sed "s/$CR\$//")
 KIND=$(printf '%s\n' "$TARGET" | sed -n 1p)
 STAGES=$(printf '%s\n' "$TARGET" | sed -n 3p)
 case "$KIND:$STAGES" in
@@ -147,10 +161,17 @@ fi
 # Only the copy that is installed with this script counts, never one from the
 # project: a cloned repository could otherwise run its own code here.
 RECORD="$HOOK_DIR/../../spex-verify-record.sh"
-if [ -f "$RECORD" ] && (cd "$CWD" && sh "$RECORD" check >/dev/null 2>&1); then
-  allow
+HINT=""
+if [ -f "$RECORD" ]; then
+  if RESULT=$(cd "$CWD" && sh "$RECORD" check 2>/dev/null); then
+    allow
+  fi
+  case "$RESULT" in
+    # Same text as OTHER_VERSION_HINT in pretool-gate.py
+    *'"reason": "fingerprint-version"'*) HINT=' The last verification was recorded by another spex version and does not count. If spex was updated, refresh the project first (/spex:init --refresh, in Codex $cc-spex-init --refresh), then verify again.' ;;
+  esac
 fi
 
 [ -z "$MARKER" ] || touch "$MARKER" 2>/dev/null || true
 
-echo "context:spex verify reminder: Feature $FEATURE has code changes with no recorded verification. Consider running /speckit-spex-gates-verify or /speckit-spex-finish before committing, or confirm with the user that they want to proceed without the final gate. (Shown once per session for this feature.)"
+echo "context:spex verify reminder: Feature $FEATURE has code changes with no recorded verification. Consider running /speckit-spex-gates-verify or /speckit-spex-finish before committing, or confirm with the user that they want to proceed without the final gate. (Shown once per session for this feature.)$HINT"

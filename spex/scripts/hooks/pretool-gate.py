@@ -286,6 +286,7 @@ def check_verification_gate(tool_name, tool_input, cwd, session_id='unknown'):
     command = tool_input.get('command', '')
     if 'git' not in command or 'commit' not in command:
         return None
+    _harden_git()
     kind, target, stages = _commit_target(command, cwd)
     if kind == 'none':
         return None
@@ -312,7 +313,8 @@ def check_verification_gate(tool_name, tool_input, cwd, session_id='unknown'):
             return None
 
     # Last, because it hashes the working tree
-    if _is_verified(cwd):
+    verified, other_version = _check_record(cwd)
+    if verified:
         return None
 
     if marker is not None:
@@ -320,7 +322,15 @@ def check_verification_gate(tool_name, tool_input, cwd, session_id='unknown'):
             marker.touch()
         except Exception:
             pass
-    return verify_reminder(feature)
+    return verify_reminder(feature) + (OTHER_VERSION_HINT if other_version else '')
+
+
+# Same text as in shared/verify-gate.sh
+OTHER_VERSION_HINT = (
+    " The last verification was recorded by another spex version and does not "
+    "count. If spex was updated, refresh the project first (/spex:init "
+    "--refresh, in Codex $cc-spex-init --refresh), then verify again."
+)
 
 
 def verify_reminder(feature):
@@ -336,6 +346,24 @@ def verify_reminder(feature):
 # Spec-kit feature branches: 056-name or 20260101-120000-name
 FEATURE_BRANCH_RE = re.compile(r'^(\d{3,}|\d{8}-\d{6})-')
 DOC_PREFIXES = ('specs/', 'brainstorm/', 'docs/', '.specify/')
+
+
+def _harden_git():
+    """Settings for every git call of this hook, passed on in the environment.
+
+    The hook runs git in the directory that the command names, before the user
+    has approved the command. A cloned repository can contain a directory that
+    is laid out like a bare repository, with a configuration that starts a
+    program (core.fsmonitor). shared/verify-gate.sh does the same."""
+    try:
+        count = int(os.environ.get('GIT_CONFIG_COUNT') or 0)
+    except ValueError:
+        count = 0
+    for key, value in (('core.fsmonitor', 'false'), ('safe.bareRepository', 'explicit')):
+        os.environ[f'GIT_CONFIG_KEY_{count}'] = key
+        os.environ[f'GIT_CONFIG_VALUE_{count}'] = value
+        count += 1
+    os.environ['GIT_CONFIG_COUNT'] = str(count)
 
 
 def _commit_target(command, cwd):
@@ -357,7 +385,7 @@ def _commit_target(command, cwd):
         return 'none', '', False
     stages = (
         re.search(r'\bgit\s+add(?![\w-])', command)
-        or re.search(r'\bgit\s+commit\b[^;&|]*\s(-[a-zA-Z]*a[a-zA-Z]*|--all)\b', command)
+        or re.search(r'\bgit\s+commit(?![\w-])[^;&|]*\s(-[a-zA-Z]*a[a-zA-Z]*|--all)(?![\w-])', command)
     )
     return 'session', '', bool(stages)
 
@@ -465,27 +493,29 @@ def _verify_record_script():
     return script if script.is_file() else None
 
 
-def _is_verified(cwd):
-    """True when the shared verification record matches the current code.
+def _check_record(cwd):
+    """(verified, other_version): does the shared verification record match the
+    current code, and if not, was it written by another spex version?
 
     Missing script, errors, and timeouts count as not verified (reminder fires).
     """
     import subprocess
     script = _verify_record_script()
     if script is None:
-        return False
+        return False, False
     try:
         # Own process group, so a timeout also kills the fingerprint helpers
         # (python, git add) instead of leaving them running.
         proc = subprocess.Popen(
             ['sh', str(script), 'check'],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             cwd=cwd, start_new_session=True,
         )
     except Exception:
-        return False
+        return False, False
     try:
-        return proc.wait(timeout=5) == 0
+        out = proc.communicate(timeout=5)[0]
+        return proc.returncode == 0, b'"reason": "fingerprint-version"' in out
     except subprocess.TimeoutExpired:
         # SIGTERM first so the fingerprint helper can remove its temp index,
         # then SIGKILL whatever is left in the group.
@@ -519,9 +549,9 @@ def _is_verified(cwd):
             proc.wait(timeout=1)
         except Exception:
             pass
-        return False
+        return False, False
     except Exception:
-        return False
+        return False, False
 
 
 # ---------------------------------------------------------------------------

@@ -206,7 +206,8 @@ spex COMMANDS (helpers and configuration)
                                 harness already installed is kept and refreshed, and
                                 the harness in .specify/spex.json stays the default
                                 ("Harnesses: codex (default), claude")
-                                --clear: reset status line state
+                                --clear: reset status line state (and the marker of
+                                         an interrupted evolve)
                                 6.x: delegates to setup.yml workflow when specify >= 0.7.4
                                      Any harness: specify workflow run spex/setup.yml
                                      Inputs: -i "integration=auto" -i "extensions=all"
@@ -327,7 +328,10 @@ CLOSING OUT A FEATURE (after review passes)
   commit goes to, also for "git -C <dir> commit" and "cd <dir> && git
   commit". A recorded verification counts only for exactly the same code,
   including executable bits. Records made by an older spex version, and
-  walkthrough results from it, count as out of date once.
+  walkthrough results from it, count as out of date. After an update of spex,
+  refresh the project first (/spex:init --refresh, in Codex $cc-spex-init
+  --refresh), then verify again: the project's own copy of the scripts
+  writes the record.
 
   Extensions are managed via the specify CLI:
     specify extension enable <name>    Enable an extension

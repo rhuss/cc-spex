@@ -32,6 +32,10 @@ PUNCTUATION = '();<>|&\n'
 # Stand-ins from the private use area for punctuation inside of quotes
 _HIDE = {char: chr(0xE000 + ord(char)) for char in PUNCTUATION}
 _SHOW = {0xE000 + ord(char): char for char in PUNCTUATION}
+# The same for characters that the shell expands, but not inside of quotes. They
+# stay hidden until _literal() has looked for the ones that it does expand.
+_QUOTED = {char: chr(0xE100 + ord(char)) for char in '$`*?[{~'}
+_UNQUOTED = {0xE100 + ord(char): char for char in _QUOTED}
 REDIRECTION_RE = re.compile(r'^(>>?|<<?<?-?|[<>]&|&>>?|>\||<>)$')
 
 # git's global options that take the next word as their value
@@ -78,6 +82,8 @@ def _prepare(command):
                 kept.append('' if quote else ' ')
             elif follow in PUNCTUATION:
                 kept.append((char if quote else '') + _HIDE[follow])
+            elif follow in _QUOTED and (not quote or follow in '$`'):
+                kept.append(_QUOTED[follow])
             else:
                 kept.append(char + follow)
             i += 2
@@ -85,6 +91,8 @@ def _prepare(command):
         if quote:
             if char == quote:
                 quote = ''
+            elif quote == "'" or char not in '$`':  # "$x" is still expanded
+                char = _QUOTED.get(char, char)
             char = _HIDE.get(char, char)
         elif char in '\'"':
             quote = char
@@ -139,7 +147,7 @@ def _literal(path):
         path = os.path.expanduser(path)
         if path.startswith('~'):
             return None
-    return path
+    return path.translate(_UNQUOTED)
 
 
 def _git_call(words):

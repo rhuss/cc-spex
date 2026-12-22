@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Recorded verifications and walkthroughs count as out of date once.** The code fingerprint now includes the executable bit of each file, and a verification record stores the version of the fingerprint algorithm. Records and walkthrough results from an earlier version are reported as stale, so run `/speckit-spex-gates-verify` again.
+- **Recorded verifications and walkthroughs count as out of date once.** The code fingerprint now includes the executable bit of each file, and a verification record stores the version of the fingerprint algorithm. Records and walkthrough results from an earlier version are reported as stale. Run `/spex:init --refresh` (Codex: `$cc-spex-init --refresh`) in the project first, because its own copy of the scripts writes the record, then `/speckit-spex-gates-verify` again. The commit reminder says so when it finds such a record.
 
 - **`$cc-spex-init` uses `./spex` only on request.** A `./spex` directory in the project came before the bundled source, so a cloned repository could bring its own setup code. Init now prints a note instead. To set up from the cc-spex repository itself, set `SPEX_SOURCE=./spex`.
 
@@ -31,7 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The status line never runs text from a state file.** Numbers from `.specify/.spex-state` and from a runbook were evaluated by the shell, so a crafted value could run a command on every refresh. Only plain numbers in a sensible range are used now; anything else hides its segment. The status line also no longer starts Python on each refresh.
 
-- **The commit reminder looks at the right checkout.** It follows `git -C <dir> commit` and `cd <dir> && ... git commit` to the checkout that the commit goes to. The hooks no longer run a verification script that the project provides.
+- **The commit reminder looks at the right checkout.** It follows `git -C <dir> commit` and `cd <dir> && ... git commit` to the checkout that the commit goes to. The hooks no longer run a verification script that the project provides, and ignore a file system monitor or an embedded bare repository in the git configuration of the target.
 
 - **A refused or failed setup changes nothing silently.** The check for the `git` extension runs before anything is reinstalled, so a refusal keeps the enabled extensions and the stored selection. When a single extension cannot be installed or rendered, `/spex:init` shows the error and fails on every path, and no extension outside the selection stays enabled. Setup also works when its Python scripts lost their executable bit.
 

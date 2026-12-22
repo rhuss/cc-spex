@@ -256,6 +256,57 @@ expect silent "another project: silent" "cd ../plain && git commit -m x"
 expect silent "git commit-graph: silent" "git commit-graph write"
 cleanup
 
+echo "=== Test: a record of another spex version ==="
+setup_test_repo
+OTHER_VERSION="The last verification was recorded by another spex version and does not count."
+"$RECORD" record >/dev/null
+RECORD_FILE=$("$RECORD" path)
+jq 'del(.fingerprint_version)' "$RECORD_FILE" > "$WORKDIR/old" && mv "$WORKDIR/old" "$RECORD_FILE"
+for impl in gate pretool; do
+  new_sid
+  run_impl "$impl" "git commit -m x" "$SID"
+  assert_contains "[$impl] the reminder is shown" "$REMINDER" "$OUT"
+  assert_contains "[$impl] it says why the record does not count" "$OTHER_VERSION" "$OUT"
+  assert_contains "[$impl] and names the refresh" "/spex:init --refresh, in Codex \$cc-spex-init --refresh" "$OUT"
+done
+"$RECORD" record >/dev/null
+echo 'echo changed' >> src/app.sh
+for impl in gate pretool; do
+  new_sid
+  run_impl "$impl" "git commit -m x" "$SID"
+  assert_contains "[$impl] changed code: reminder" "$REMINDER" "$OUT"
+  assert_not_contains "[$impl] changed code: nothing about versions" "$OTHER_VERSION" "$OUT"
+done
+cleanup
+
+echo "=== Test: the git configuration of a target directory runs nothing (FR-008) ==="
+# lib/ is a plain directory of the project, laid out like a bare repository. A
+# cloned repository can contain it. git would start its core.fsmonitor program.
+setup_test_repo
+git init -q -b 056-demo lib
+git -C lib -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m init
+mkdir -p lib/.specify lib/specs/056-demo
+echo '- [ ] T001' > lib/specs/056-demo/tasks.md
+echo 'echo hi' > lib/app.sh
+git -C lib add app.sh
+mv lib/.git/* lib/ && rmdir lib/.git
+RAN="$WORKDIR/ran"
+git config --file lib/config core.bare false
+git config --file lib/config core.worktree .
+git config --file lib/config core.fsmonitor "echo ran >> '$RAN'; false"
+(cd lib && git status >/dev/null 2>&1)
+assert_eq "precondition: a plain git status there runs the program" "yes" "$([ -e "$RAN" ] && echo yes || echo no)"
+rm -f "$RAN"
+for cmd in "git -C lib commit -m x" "git -C lib commit -am x" "cd lib && git add -A && git commit -m x"; do
+  expect silent "'$cmd': no checkout, no reminder" "$cmd"
+done
+assert_eq "the program did not run" "no" "$([ -e "$RAN" ] && echo yes || echo no)"
+rm -r lib
+git config core.fsmonitor "echo ran >> '$RAN'; false"
+expect shown "fsmonitor of a real checkout" "git add -A && git commit -m x"
+assert_eq "it is not started either" "no" "$([ -e "$RAN" ] && echo yes || echo no)"
+cleanup
+
 echo "=== Test: a verification script of the project is never run (spec 063 FR-008) ==="
 # A copy of the hooks without spex-verify-record.sh next to them
 copy_hooks() {

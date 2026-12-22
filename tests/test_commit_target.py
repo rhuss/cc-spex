@@ -40,6 +40,8 @@ class CommitTargetTest(unittest.TestCase):
             path.mkdir(parents=True, exist_ok=True)
             subprocess.run(["git", "init", "-q", str(path)], check=True)
         (cls.session / "src").mkdir()
+        for name in ("[slug]", "a$b", "{x}", "~"):
+            (cls.base / "wt" / name).mkdir()
         (cls.base / "plain").mkdir()  # not a checkout
 
     @classmethod
@@ -108,6 +110,20 @@ class CommitTargetTest(unittest.TestCase):
         self.check("cd $(pwd) && git commit", "session")
         self.check("cd - && git commit", "session")
         self.check("cd && git commit", "session")
+
+    def test_quoted_characters_are_literal(self):
+        self.check('git -C "../wt/[slug]" commit', "target", "wt")
+        self.check("git -C '../wt/[slug]' commit", "target", "wt")
+        self.check("git -C ../wt/\\[slug] commit", "target", "wt")
+        self.check('cd "../wt/[slug]" && git commit', "target", "wt")
+        self.check("cd '../wt/a$b' && git commit", "target", "wt")
+        self.check('git -C "../wt/a\\$b" commit', "target", "wt")
+        self.check("git -C '../wt/{x}' commit", "target", "wt")
+        self.check("git -C ../wt/[slug] commit", "none")
+        self.check('git -C "../wt/a$b" commit', "none")
+        self.check('git -C "../wt/`pwd`" commit', "none")
+        self.check('cd "~/repo" && git commit', "none")
+        self.check("cd ../wt && git -C '~' commit", "target", "wt")
 
     def test_cd_rules(self):
         self.check("cd ../wt && git status && git commit", "target", "wt")
