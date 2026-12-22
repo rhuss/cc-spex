@@ -126,6 +126,149 @@ assert_eq "keep marks kept" "kept" "$(jq -r '.fixtures[] | select(.name=="cluste
 assert_eq "status leaves kept as kept" "kept" "$(jq -r '.fixtures[] | select(.name=="cluster") | .state' "$SCRATCH/fixtures.json")"
 cleanup
 
+# ─── Tests: a fixture that cannot be recorded is stopped again (spec 063 FR-004) ───
+# The scratch folder becomes read-only right after the fixture has started: the
+# `ps` stub (process) and the `podman` stub (container, compose) do that.
+stub_setup() {
+  new_scratch
+  STUB="$TMPDIR/stub"
+  mkdir -p "$STUB"
+  export STUB SCRATCH
+  cat > "$STUB/ps" <<'PS'
+#!/bin/sh
+[ ! -e "$STUB/break-record" ] || chmod 555 "$SCRATCH"
+exec /bin/ps "$@"
+PS
+  cat > "$STUB/podman" <<'PODMAN'
+#!/bin/sh
+# One container and one compose project. "running" and "exists" are their state.
+echo "$*" >> "$STUB/calls"
+[ ! -e "$STUB/no-runtime" ] || exit 125
+case "$1" in
+  info) exit 0 ;;
+  run)
+    touch "$STUB/exists"
+    [ -e "$STUB/exits-at-once" ] || touch "$STUB/running"
+    [ ! -e "$STUB/auto-remove" ] || rm -f "$STUB/exists"
+    [ ! -e "$STUB/break-record" ] || chmod 555 "$SCRATCH"
+    [ -e "$STUB/no-id" ] || echo c0ffee
+    ;;
+  stop)
+    [ ! -e "$STUB/runtime-dies" ] || { touch "$STUB/no-runtime"; exit 125; }
+    [ -e "$STUB/exists" ] && [ ! -e "$STUB/stop-fails" ] || exit 125
+    rm -f "$STUB/running"
+    ;;
+  rm) [ -e "$STUB/exists" ] && [ ! -e "$STUB/running" ] && rm -f "$STUB/exists" ;;
+  inspect)
+    [ -e "$STUB/exists" ] || exit 125
+    [ -e "$STUB/running" ] && echo true || echo false
+    ;;
+  compose)
+    [ "$2" = "-f" ] || exit 1
+    case "$4" in
+      up) echo "$3" > "$STUB/running"; [ ! -e "$STUB/break-record" ] || chmod 555 "$SCRATCH" ;;
+      down) [ ! -e "$STUB/stop-fails" ] && [ "$(cat "$STUB/running")" = "$3" ] && rm -f "$STUB/running" ;;
+      ps) [ ! -e "$STUB/running" ] || echo c0ffee ;;
+    esac
+    ;;
+esac
+PODMAN
+  chmod +x "$STUB/ps" "$STUB/podman"
+  local flag
+  for flag in "$@"; do touch "$STUB/$flag"; done
+}
+stub_start() { # start arguments; sets EXIT and ERR
+  EXIT=0
+  ERR=$(PATH="$STUB:$PATH" "$FIXTURE" start "$SCRATCH" "$@" 2>&1 >/dev/null) || EXIT=$?
+  chmod 755 "$SCRATCH"
+}
+assert_has() { # description needle text
+  case "$3" in
+    *"$2"*) assert_eq "$1" ok ok ;;
+    *) assert_eq "$1" "$2" "$3" ;;
+  esac
+}
+recorded() { jq '.fixtures | length' "$SCRATCH/fixtures.json"; }
+is_running() { [ -e "$STUB/running" ] && echo yes || echo no; }
+STOPPED="it was stopped again"
+
+if [ "$(id -u)" = "0" ]; then
+  echo "  SKIP: running as root, a read-only folder does not stop root"
+else
+  echo "=== Test: process that cannot be recorded ==="
+  stub_setup break-record
+  stub_start --name lost --kind process -- sh -c 'echo $$ > "$STUB/pid"; exec sleep 30'
+  assert_eq "exit 1" "1" "$EXIT"
+  assert_has "message names the fixture" "start: could not record fixture 'lost'; $STOPPED" "$ERR"
+  sleep 0.2
+  LOST_PID=$(cat "$STUB/pid" 2>/dev/null || echo none)
+  assert_eq "process is gone" "dead" "$([ "$LOST_PID" != none ] && kill -0 "$LOST_PID" 2>/dev/null && echo alive || echo dead)"
+  assert_eq "nothing recorded" "0" "$(recorded)"
+  cleanup
+
+  echo "=== Test: process that had already exited ==="
+  stub_setup break-record
+  stub_start --name quick --kind process -- true
+  assert_eq "exit 1" "1" "$EXIT"
+  assert_has "counts as stopped" "$STOPPED" "$ERR"
+  cleanup
+
+  echo "=== Test: container that cannot be recorded ==="
+  stub_setup break-record
+  stub_start --name box --kind container -- podman run -d alpine sleep 30
+  assert_eq "exit 1" "1" "$EXIT"
+  assert_has "message names the fixture" "start: could not record fixture 'box'; $STOPPED" "$ERR"
+  assert_eq "container stopped" "no" "$(is_running)"
+  assert_has "exactly that container" "stop c0ffee" "$(cat "$STUB/calls")"
+  cleanup
+
+  echo "=== Test: container that is already gone (--rm) ==="
+  stub_setup break-record exits-at-once auto-remove
+  stub_start --name gone --kind container -- podman run --rm -d alpine true
+  assert_eq "exit 1" "1" "$EXIT"
+  assert_has "counts as stopped" "$STOPPED" "$ERR"
+  cleanup
+
+  echo "=== Test: container that cannot be stopped ==="
+  stub_setup break-record stop-fails
+  stub_start --name stuck --kind container -- podman run -d alpine sleep 30
+  assert_eq "exit 1" "1" "$EXIT"
+  assert_has "message has the teardown command" \
+    "start: fixture 'stuck' is still running and not recorded; stop it with: podman stop c0ffee && podman rm c0ffee" "$ERR"
+  cleanup
+
+  echo "=== Test: runtime goes away before the container is stopped ==="
+  stub_setup break-record runtime-dies
+  stub_start --name unknown --kind container -- podman run -d alpine sleep 30
+  assert_eq "exit 1" "1" "$EXIT"
+  assert_has "not reported as stopped" "stop it with: podman stop c0ffee" "$ERR"
+  cleanup
+
+  echo "=== Test: compose project that cannot be recorded ==="
+  stub_setup break-record
+  stub_start --name stack --kind compose --file "$TMPDIR/my stack.yml"
+  assert_eq "exit 1" "1" "$EXIT"
+  assert_has "message names the fixture" "start: could not record fixture 'stack'; $STOPPED" "$ERR"
+  assert_eq "torn down with the same file" "no" "$(is_running)"
+  cleanup
+
+  echo "=== Test: compose project that cannot be stopped ==="
+  stub_setup break-record stop-fails
+  stub_start --name stack --kind compose --file stack.yml
+  assert_eq "exit 1" "1" "$EXIT"
+  assert_has "message has the teardown command" 'stop it with: podman compose -f "stack.yml" down' "$ERR"
+  cleanup
+fi
+
+echo "=== Test: container command without an id ==="
+stub_setup no-id
+stub_start --name anon --kind container -- podman run -d "my image" sleep 30
+assert_eq "exit 1" "1" "$EXIT"
+assert_has "says that a container may still be running" "a container may still be running" "$ERR"
+assert_has "names the command" 'podman run -d my\ image sleep 30' "$ERR"
+assert_eq "nothing recorded" "0" "$(recorded)"
+cleanup
+
 # ─── Summary ───
 echo ""
 echo "=== Results: $PASS passed, $FAIL failed ==="

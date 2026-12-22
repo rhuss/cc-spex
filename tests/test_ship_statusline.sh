@@ -493,6 +493,86 @@ kill "$WRITER_PID" 2>/dev/null || true
 wait 2>/dev/null || true
 rm -rf "$BANNER_DIR"
 
+# --- Baseline and tampered values (spec 063 FR-002, FR-003) ---
+
+echo "Test: every valid state renders byte-identical to the baseline"
+BASE_DIR="$SCRIPT_DIR/fixtures/statusline-063"
+BASE_OUT=$(mktemp)
+bash "$BASE_DIR/generate.sh" "$STATUSLINE" > "$BASE_OUT" 2>&1 || true
+if cmp -s "$BASE_DIR/expected.txt" "$BASE_OUT"; then
+  echo "  PASS: all baseline outputs unchanged"; PASS=$((PASS + 1))
+else
+  echo "  FAIL: output differs from the baseline"; FAIL=$((FAIL + 1))
+  diff "$BASE_DIR/expected.txt" "$BASE_OUT" | head -10 || true
+fi
+rm -f "$BASE_OUT"
+
+TAMPER_DIR=$(mktemp -d); TAMPER_DIR="$(cd "$TAMPER_DIR" && pwd -P)"
+# tamper_run <state-json> [args]: sets TAMPER_OUT to stdout and stderr, without colors
+tamper_run() {
+  local state="$1"
+  shift
+  printf '%s' "$state" > "$TAMPER_DIR/state"
+  # timeout: a huge index used to draw a bar without end
+  TAMPER_OUT=$(cd "$TAMPER_DIR" && timeout 5 env -u CLAUDE_PROJECT_DIR SHIP_STATE_FILE="$TAMPER_DIR/state" \
+    bash "$STATUSLINE" "$@" </dev/null 2>&1 | sed $'s/\033\\[[0-9;]*m//g') || true
+}
+not_owned() {
+  assert_equals "$1: nothing was executed" "no" "$([ -e "$TAMPER_DIR/owned" ] && echo yes || echo no)"
+  rm -f "$TAMPER_DIR/owned"
+}
+BAD_VALUES=("a[\$(touch $TAMPER_DIR/owned)]" "08" "-1" "1+1" "99999999999999999999" "" " 3" "3 x" $'3\nx')
+WATCH_START=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+
+echo "Test: an invalid stage index or count hides the ship line"
+for value in "${BAD_VALUES[@]}"; do
+  shown=$(printf '%q' "$value")
+  for field in stage_index total_stages; do
+    for mode in ship legacy; do
+      state=$(jq -cn --arg f "$field" --arg v "$value" --arg m "$mode" \
+        '{stage:"plan", stage_index:3, total_stages:8, ask:"smart", status:"running"}
+         | (if $m == "ship" then .mode = "ship" else . end) | .[$f] = $v')
+      tamper_run "$state"
+      assert_equals "$mode $field=$shown: empty" "" "$TAMPER_OUT"
+      not_owned "$mode $field=$shown"
+    done
+    tamper_run "$state" --banner
+    assert_equals "banner $field=$shown: empty" "" "$TAMPER_OUT"
+    not_owned "banner $field=$shown"
+  done
+done
+tamper_run '{"mode":"ship","stage":"plan","stage_index":9,"total_stages":8}'
+assert_equals "index above the count: empty" "" "$TAMPER_OUT"
+tamper_run '{"mode":"ship","stage":"plan","stage_index":0,"total_stages":0}'
+assert_equals "count 0: empty" "" "$TAMPER_OUT"
+tamper_run '{"mode":"ship","stage":"plan"}'
+assert_equals "missing index: empty" "" "$TAMPER_OUT"
+tamper_run '{"mode":"ship","stage":"plan","stage_index":3}'
+assert_contains "missing count keeps the default of 8" "4/8" "$TAMPER_OUT"
+
+echo "Test: an invalid watch timeout hides only the timeout warning"
+for value in "${BAD_VALUES[@]}"; do
+  shown=$(printf '%q' "$value")
+  # A PR that started long ago would show the warning with any valid timeout.
+  state=$(jq -cn --arg v "$value" \
+    '{mode:"watch", pr_number:42, last_ci_status:"passing", watch_started_at:"2026-01-01T00:00:00Z",
+      watch_timeout_minutes:$v, triage_count:2, ci_fix_attempts:1}')
+  tamper_run "$state"
+  assert_contains "timeout=$shown: line shown" "PR #42" "$TAMPER_OUT"
+  assert_contains "timeout=$shown: counts shown" "F:1 | T:2" "$TAMPER_OUT"
+  assert_not_contains "timeout=$shown: no warning" "⏰" "$TAMPER_OUT"
+  assert_not_contains "timeout=$shown: no error text" "$STATUSLINE" "$TAMPER_OUT"
+  not_owned "timeout=$shown"
+done
+tamper_run '{"mode":"watch","pr_number":1234,"watch_started_at":"2026-01-01T00:00:00Z","watch_timeout_minutes":120}'
+assert_contains "timeout 120 and PR 1234 are valid" "PR #1234" "$TAMPER_OUT"
+assert_contains "timeout 120 is used" "⏰" "$TAMPER_OUT"
+tamper_run "{\"mode\":\"watch\",\"pr_number\":42,\"watch_started_at\":\"$WATCH_START\"}"
+assert_not_contains "missing timeout keeps the default of 30" "⏰" "$TAMPER_OUT"
+tamper_run '{"mode":"watch","pr_number":42,"watch_started_at":"2026-01-01T00:00:00Z"}'
+assert_contains "missing timeout still warns after 30 minutes" "⏰" "$TAMPER_OUT"
+rm -rf "$TAMPER_DIR"
+
 echo ""
 echo "Results: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

@@ -282,13 +282,35 @@ def write_runbook(path, fm, body):
 
 # ─── Locate ───
 
+def inside_project(path):
+    """True when the resolved path is the project root or below it. The root is
+    the git top level, or the current directory outside of git. Directories are
+    compared by identity, so symlinks and letter case do not matter."""
+    rc, top = run(["git", "rev-parse", "--show-toplevel"])
+    root = top.rstrip("\n") if rc == 0 and top.strip() else os.getcwd()
+    path = os.path.realpath(path)
+    while True:
+        try:
+            if os.path.samefile(path, root):
+                return True
+        except OSError:
+            pass  # does not exist yet; look at its parent
+        parent = os.path.dirname(path)
+        if parent == path:
+            return False
+        path = parent
+
+
 def do_locate(args):
     create = "--create" in args
     pos = [a for a in args if a != "--create"]
     if len(pos) != 1:
         sys.stderr.write("usage: locate <spec-dir> [--create]\n")
         sys.exit(2)
-    spec_dir = pos[0].rstrip("/")
+    spec_dir = pos[0].rstrip("/") or "/"
+    if not inside_project(spec_dir):
+        sys.stderr.write("locate: {} is outside the project\n".format(pos[0]))
+        sys.exit(1)
     scratch = os.path.join(spec_dir, ".walkthrough")
     runbook = os.path.join(spec_dir, "RUNBOOK.md")
     detach, relocated = detach_relocation(spec_dir, runbook)

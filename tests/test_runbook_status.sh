@@ -385,6 +385,45 @@ assert_eq "reports reset false" "false" "$(echo "$NO_OUT" | jq -r .reset)"
 assert_eq "no runbook created" "absent" "$([ -f specs/054-x/RUNBOOK.md ] && echo present || echo absent)"
 cleanup
 
+# ─── Test: locate rejects spec directories outside the project (spec 063 FR-005) ───
+echo "=== Test: locate stays inside the project ==="
+locate_rejected() { # description spec-dir directory-that-must-not-get-a-scratch-folder
+  local rc=0 err
+  err=$("$STATUS" locate "$2" --create 2>&1 >/dev/null) || rc=$?
+  assert_eq "$1: exit 1" "1" "$rc"
+  assert_eq "$1: message" "locate: $2 is outside the project" "$err"
+  assert_eq "$1: nothing created" "absent" "$([ -e "$3/.walkthrough" ] && echo present || echo absent)"
+}
+setup_test_repo
+mkdir -p ../outside specs/054-x
+OUTSIDE="$(cd ../outside && pwd)"
+locate_rejected "parent path" "../outside" "$OUTSIDE"
+locate_rejected "parent path through the project" "specs/../../outside" "$OUTSIDE"
+locate_rejected "missing directory outside" "../missing" "../missing"
+locate_rejected "absolute path" "$OUTSIDE" "$OUTSIDE"
+locate_rejected "file system root" "/" "."
+ln -s "$OUTSIDE" specs/055-link
+locate_rejected "symlink that points outside" "specs/055-link" "$OUTSIDE"
+locate_rejected "below such a symlink" "specs/055-link/new" "$OUTSIDE/new"
+assert_eq "nothing below the symlink either" "" "$(ls -A "$OUTSIDE")"
+assert_eq "a missing directory inside the project is fine" "specs/056-new/RUNBOOK.md" \
+  "$("$STATUS" locate specs/056-new | jq -r .runbook)"
+assert_eq "relative to a subdirectory" "../specs/054-x/RUNBOOK.md" \
+  "$(cd specs && "$STATUS" locate ../specs/054-x | jq -r .runbook)"
+ln -s "$(pwd -P)" ../project-link
+LINKED="$(cd .. && pwd)/project-link"
+cd "$LINKED"
+assert_eq "project reached through a symlink" "specs/054-x/RUNBOOK.md" \
+  "$("$STATUS" locate specs/054-x --create | jq -r .runbook)"
+assert_eq "absolute path through the symlink" "$LINKED/specs/054-x/RUNBOOK.md" \
+  "$("$STATUS" locate "$LINKED/specs/054-x" | jq -r .runbook)"
+mkdir -p "$TMPDIR/plain/specs/001-a" && cd "$TMPDIR/plain"
+assert_eq "without git, the current directory is the project" "specs/001-a/RUNBOOK.md" \
+  "$("$STATUS" locate specs/001-a | jq -r .runbook)"
+locate_rejected "outside of git, parent path" "../outside" "$OUTSIDE"
+cd "$SCRIPT_DIR"
+cleanup
+
 # ─── Summary ───
 echo ""
 echo "=== Results: $PASS passed, $FAIL failed ==="

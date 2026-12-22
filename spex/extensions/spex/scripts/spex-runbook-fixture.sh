@@ -49,7 +49,7 @@ require_runtime() {
 }
 
 append_fixture() { # uses globals: name kind tier owner id pid pid_start file log started teardown state
-  local tmp pidarg; tmp=$(state_tmp)
+  local tmp pidarg; tmp=$(state_tmp) || return 1
   if [ "$kind" = "process" ] && [ -n "${pid:-}" ]; then pidarg="$pid"; else pidarg="null"; fi
   jq --arg name "$name" --arg kind "$kind" --arg tier "$tier" --arg owner "$owner" \
      --arg id "${id:-}" --argjson pid "$pidarg" --arg pid_start "${pid_start:-}" \
@@ -60,7 +60,61 @@ append_fixture() { # uses globals: name kind tier owner id pid pid_start file lo
         pid_start:(if $pid_start=="" then null else $pid_start end),
         file:(if $file=="" then null else $file end),
         log:$log, started:$started, teardown:$teardown, state:$state}]' \
-     "$STATEFILE" > "$tmp" && mv "$tmp" "$STATEFILE"
+     "$STATEFILE" > "$tmp" && mv "$tmp" "$STATEFILE" || { rm -f "$tmp"; return 1; }
+}
+
+# True when the PID is alive AND still the process we started: a recorded start
+# time that no longer matches means the PID was recycled (FR-027 resume path).
+process_is_ours() { # pid pid_start
+  [ -n "$1" ] && kill -0 "$1" 2>/dev/null \
+    && { [ -z "$2" ] || [ "$(ps -o lstart= -p "$1" 2>/dev/null)" = "$2" ]; }
+}
+
+# Stop one fixture, ignoring every error. Needs no record in the state file.
+teardown_fixture() { # kind pid pid_start id file
+  local kind="$1" pid="$2" pstart="$3" id="$4" file="$5"
+  case "$kind" in
+    process)
+      if process_is_ours "$pid" "$pstart"; then
+        kill -TERM "$pid" 2>/dev/null || true
+        local i=0
+        while [ $i -lt 50 ]; do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; i=$((i+1)); done
+        if kill -0 "$pid" 2>/dev/null; then kill -KILL "$pid" 2>/dev/null || true; fi
+      fi
+      ;;
+    container)
+      [ -n "$id" ] && { "$PODMAN" stop "$id" >/dev/null 2>&1 || true; "$PODMAN" rm "$id" >/dev/null 2>&1 || true; }
+      ;;
+    compose)
+      # Run the recorded compose file directly; never eval a rebuilt command
+      # string (a crafted file path could inject shell during teardown).
+      [ -n "$file" ] && "$PODMAN" compose -f "$file" down >/dev/null 2>&1 || true
+      ;;
+  esac
+  return 0
+}
+
+# After teardown_fixture: is the fixture still there? When the container runtime
+# cannot tell, the answer is yes, so nobody is told that a leak was cleaned up.
+still_running() { # kind pid pid_start id file
+  local out
+  case "$1" in
+    process)
+      sleep 0.1 # a killed process needs a moment to disappear
+      process_is_ours "$2" "$3"
+      ;;
+    container)
+      if out=$("$PODMAN" inspect -f '{{.State.Running}}' "$4" 2>/dev/null); then
+        [ "$out" = "true" ]
+      else
+        ! "$PODMAN" info >/dev/null 2>&1 # no such container, or no runtime
+      fi
+      ;;
+    compose)
+      out=$("$PODMAN" compose -f "$5" ps -q 2>/dev/null) || return 0
+      [ -n "$out" ]
+      ;;
+  esac
 }
 
 cmd_start() {
@@ -116,7 +170,10 @@ cmd_start() {
         echo "start: container command failed (see $log)" >&2; exit 1
       fi
       id=$(printf '%s\n' "$out" | tail -1 | tr -d '[:space:]')
-      [ -n "$id" ] || { echo "start: container did not return an id" >&2; exit 1; }
+      if [ -z "$id" ]; then
+        echo "start: the container command printed no id, so fixture '$name' is not recorded; a container may still be running, started with:$(printf ' %q' "${cmd[@]}")" >&2
+        exit 1
+      fi
       teardown="$PODMAN stop $id && $PODMAN rm $id"
       ;;
     compose)
@@ -128,12 +185,21 @@ cmd_start() {
       teardown="$PODMAN compose -f \"$file\" down"
       ;;
   esac
-  append_fixture
+  # A fixture without a record would run until somebody finds it, so stop it.
+  if ! append_fixture; then
+    teardown_fixture "$kind" "$pid" "$pid_start" "$id" "$file"
+    if still_running "$kind" "$pid" "$pid_start" "$id" "$file"; then
+      echo "start: fixture '$name' is still running and not recorded; stop it with: $teardown" >&2
+    else
+      echo "start: could not record fixture '$name'; it was stopped again" >&2
+    fi
+    exit 1
+  fi
   echo "FIXTURE_STARTED name=$name kind=$kind"
 }
 
 stop_one() { # name ; returns 0 even for external (no-op)
-  local n="$1" f kind pid pstart id file teardown
+  local n="$1" f kind pid pstart id file
   f=$(fixture_json "$n")
   [ -n "$f" ] || { echo "stop: no fixture named '$n'" >&2; return 1; }
   kind=$(echo "$f" | jq -r '.kind')
@@ -145,29 +211,7 @@ stop_one() { # name ; returns 0 even for external (no-op)
   pstart=$(echo "$f" | jq -r '.pid_start // empty')
   id=$(echo "$f" | jq -r '.id // empty')
   file=$(echo "$f" | jq -r '.file // empty')
-  teardown=$(echo "$f" | jq -r '.teardown // empty')
-  case "$kind" in
-    process)
-      # Only signal the PID when it is alive AND still the process we started:
-      # a recorded start time that no longer matches means the PID was recycled,
-      # so we must not kill an unrelated process (FR-027 resume path).
-      if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null \
-         && { [ -z "$pstart" ] || [ "$(ps -o lstart= -p "$pid" 2>/dev/null)" = "$pstart" ]; }; then
-        kill -TERM "$pid" 2>/dev/null || true
-        local i=0
-        while [ $i -lt 50 ]; do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; i=$((i+1)); done
-        if kill -0 "$pid" 2>/dev/null; then kill -KILL "$pid" 2>/dev/null || true; fi
-      fi
-      ;;
-    container)
-      [ -n "$id" ] && { "$PODMAN" stop "$id" >/dev/null 2>&1 || true; "$PODMAN" rm "$id" >/dev/null 2>&1 || true; }
-      ;;
-    compose)
-      # Run the recorded compose file directly; never eval a rebuilt command
-      # string (a crafted file path could inject shell during teardown).
-      [ -n "$file" ] && "$PODMAN" compose -f "$file" down >/dev/null 2>&1 || true
-      ;;
-  esac
+  teardown_fixture "$kind" "$pid" "$pstart" "$id" "$file"
   set_state "$n" stopped
 }
 
@@ -263,8 +307,7 @@ cmd_status() {
     if [ "$state" != "kept" ]; then
       if [ "$kind" = "process" ] && [ -n "$pid" ]; then
         # Alive AND still our process (start time matches) -> running.
-        if kill -0 "$pid" 2>/dev/null \
-           && { [ -z "$pstart" ] || [ "$(ps -o lstart= -p "$pid" 2>/dev/null)" = "$pstart" ]; }; then
+        if process_is_ours "$pid" "$pstart"; then
           state=running
         else
           state=stopped

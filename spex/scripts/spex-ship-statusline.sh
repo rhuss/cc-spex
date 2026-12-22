@@ -128,6 +128,21 @@ if [ "$BANNER_MODE" = true ]; then
   RESET="" BOLD="" DIM="" CYAN="" BLUE="" GREEN="" YELLOW="" MAGENTA="" RED="" WHITE=""
 fi
 
+# Values from a state file or runbook go through this check before any
+# arithmetic: bash evaluates expressions such as a[$(cmd)] inside $((...)),
+# reads a leading 0 as octal, and a huge number would draw a huge bar.
+is_num() { # <value> <max digits>: plain decimal number without a leading zero
+  case "$1" in ''|*[!0123456789]*|0?*) return 1;; esac
+  [ "${#1}" -le "$2" ]
+}
+
+# Join state fields for `read` with a separator that is not whitespace. With
+# tabs, `read` would skip an empty field and shift all later ones.
+FIELD_SEP=$'\037'
+state_fields() { # <jq array expression>
+  echo "$STATE_JSON" | jq -r "$1"' | map(tostring | gsub("[\n\r\u001f]"; "?")) | join("\u001f")' 2>/dev/null
+}
+
 # --- Context window percentage (from stdin JSON) ---
 render_context() {
   if [ -z "$STDIN_JSON" ]; then
@@ -303,23 +318,21 @@ render_flow() {
 render_ship() {
   # Extract all ship fields in one jq call
   local STAGE INDEX TOTAL ASK STATUS
-  read -r STAGE INDEX TOTAL ASK STATUS < <(
-    echo "$STATE_JSON" | jq -r '[.stage // "", .stage_index // "", .total_stages // 8, .ask // "smart", .status // "running"] | @tsv' 2>/dev/null
+  IFS="$FIELD_SEP" read -r STAGE INDEX TOTAL ASK STATUS < <(
+    state_fields '[.stage // "", .stage_index // "", .total_stages // 8, .ask // "smart", .status // "running"]'
   )
 
   if [ -z "$STAGE" ] || [ -z "$INDEX" ]; then
     exit 0
   fi
 
-  # Banner mode: an agent prints this text verbatim, so accept only plain
-  # values. Small decimal numbers only before arithmetic (bash would evaluate
-  # expressions such as a[$(cmd)], read a leading 0 as octal, and a huge
-  # index would draw a huge bar) and a stage without control or format
-  # characters.
+  # Invalid numbers hide the ship line (FR-002)
+  is_num "$INDEX" 2 && is_num "$TOTAL" 2 || exit 0
+  [ "$TOTAL" -ge 1 ] && [ "$INDEX" -le "$TOTAL" ] || exit 0
+
+  # Banner mode: an agent prints this text verbatim, so accept only a stage
+  # without control or format characters.
   if [ "$BANNER_MODE" = true ]; then
-    case "$INDEX" in ''|*[!0-9]*|0?*|???*) exit 0;; esac
-    case "$TOTAL" in ''|*[!0-9]*|0*|???*) exit 0;; esac
-    [ "$INDEX" -le "$TOTAL" ] || exit 0
     case "$STAGE" in *[!A-Za-z0-9_-]*) exit 0;; esac
   fi
 
@@ -381,8 +394,8 @@ render_ship() {
 render_watch() {
   # Extract watch fields in one jq call
   local PR_NUMBER CI_STATUS STARTED_AT TIMEOUT TRIAGE_COUNT FIX_ATTEMPTS
-  read -r PR_NUMBER CI_STATUS STARTED_AT TIMEOUT TRIAGE_COUNT FIX_ATTEMPTS < <(
-    echo "$STATE_JSON" | jq -r '[.pr_number // "", .last_ci_status // "pending", .watch_started_at // "", .watch_timeout_minutes // 30, .triage_count // 0, .ci_fix_attempts // 0] | @tsv' 2>/dev/null
+  IFS="$FIELD_SEP" read -r PR_NUMBER CI_STATUS STARTED_AT TIMEOUT TRIAGE_COUNT FIX_ATTEMPTS < <(
+    state_fields '[.pr_number // "", .last_ci_status // "pending", .watch_started_at // "", .watch_timeout_minutes // 30, .triage_count // 0, .ci_fix_attempts // 0]'
   )
 
   if [ -z "$PR_NUMBER" ] || [ -z "$STARTED_AT" ]; then
@@ -422,8 +435,9 @@ render_watch() {
     printf " ${DIM}|${RESET} ${MAGENTA}T:%s${RESET}" "$TRIAGE_COUNT"
   fi
 
-  # Show timeout warning if close to expiry
-  if [ "$elapsed_min" -ge "$((TIMEOUT - 5))" ] 2>/dev/null; then
+  # Show timeout warning if close to expiry. An invalid timeout hides only
+  # the warning (FR-002).
+  if is_num "$TIMEOUT" 6 && [ "$elapsed_min" -ge "$((TIMEOUT - 5))" ] 2>/dev/null; then
     printf " ${RED}${BOLD}⏰${RESET}"
   fi
 

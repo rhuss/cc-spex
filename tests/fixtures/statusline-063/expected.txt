@@ -1,0 +1,482 @@
+### ship specify running
+🧬 [36m[1mship[0m 📝 [36m[1mspecify[0m [2m▓░░░░░░░░[0m [2m1/8[0m 🧠
+### ship specify running, with context
+🧬 [36m[1mship[0m 📝 [36m[1mspecify[0m [2m▓░░░░░░░░[0m [2m1/8[0m 🧠 [2m|[0m [32m42%[0m
+### ship specify paused
+🧬 [36m[1mship[0m 📝 [36m[1mspecify[0m [2m▓░░░░░░░░[0m [2m1/8[0m 🧠 [31m[1m⏸ paused[0m
+### ship specify paused, with context
+🧬 [36m[1mship[0m 📝 [36m[1mspecify[0m [2m▓░░░░░░░░[0m [2m1/8[0m 🧠 [31m[1m⏸ paused[0m [2m|[0m [32m42%[0m
+### ship specify failed
+🧬 [36m[1mship[0m 📝 [36m[1mspecify[0m [2m▓░░░░░░░░[0m [2m1/8[0m 🧠 [31m[1m✗ failed[0m
+### ship specify failed, with context
+🧬 [36m[1mship[0m 📝 [36m[1mspecify[0m [2m▓░░░░░░░░[0m [2m1/8[0m 🧠 [31m[1m✗ failed[0m [2m|[0m [32m42%[0m
+### ship clarify running
+🧬 [34m[1mship[0m 🔍 [34m[1mclarify[0m [2m▓▓░░░░░░░[0m [2m2/8[0m 🧠
+### ship clarify running, with context
+🧬 [34m[1mship[0m 🔍 [34m[1mclarify[0m [2m▓▓░░░░░░░[0m [2m2/8[0m 🧠 [2m|[0m [32m42%[0m
+### ship clarify paused
+🧬 [34m[1mship[0m 🔍 [34m[1mclarify[0m [2m▓▓░░░░░░░[0m [2m2/8[0m 🧠 [31m[1m⏸ paused[0m
+### ship clarify paused, with context
+🧬 [34m[1mship[0m 🔍 [34m[1mclarify[0m [2m▓▓░░░░░░░[0m [2m2/8[0m 🧠 [31m[1m⏸ paused[0m [2m|[0m [32m42%[0m
+### ship clarify failed
+🧬 [34m[1mship[0m 🔍 [34m[1mclarify[0m [2m▓▓░░░░░░░[0m [2m2/8[0m 🧠 [31m[1m✗ failed[0m
+### ship clarify failed, with context
+🧬 [34m[1mship[0m 🔍 [34m[1mclarify[0m [2m▓▓░░░░░░░[0m [2m2/8[0m 🧠 [31m[1m✗ failed[0m [2m|[0m [32m42%[0m
+### ship review-spec running
+🧬 [35m[1mship[0m 🔬 [35m[1mreview-spec[0m [2m▓▓▓░░░░░░[0m [2m3/8[0m 🧠
+### ship review-spec running, with context
+🧬 [35m[1mship[0m 🔬 [35m[1mreview-spec[0m [2m▓▓▓░░░░░░[0m [2m3/8[0m 🧠 [2m|[0m [32m42%[0m
+### ship review-spec paused
+🧬 [35m[1mship[0m 🔬 [35m[1mreview-spec[0m [2m▓▓▓░░░░░░[0m [2m3/8[0m 🧠 [31m[1m⏸ paused[0m
+### ship review-spec paused, with context
+🧬 [35m[1mship[0m 🔬 [35m[1mreview-spec[0m [2m▓▓▓░░░░░░[0m [2m3/8[0m 🧠 [31m[1m⏸ paused[0m [2m|[0m [32m42%[0m
+### ship review-spec failed
+🧬 [35m[1mship[0m 🔬 [35m[1mreview-spec[0m [2m▓▓▓░░░░░░[0m [2m3/8[0m 🧠 [31m[1m✗ failed[0m
+### ship review-spec failed, with context
+🧬 [35m[1mship[0m 🔬 [35m[1mreview-spec[0m [2m▓▓▓░░░░░░[0m [2m3/8[0m 🧠 [31m[1m✗ failed[0m [2m|[0m [32m42%[0m
+### ship plan running
+🧬 [32m[1mship[0m 🗺️ [32m[1mplan[0m [2m▓▓▓▓░░░░░[0m [2m4/8[0m 🧠
+### ship plan running, with context
+🧬 [32m[1mship[0m 🗺️ [32m[1mplan[0m [2m▓▓▓▓░░░░░[0m [2m4/8[0m 🧠 [2m|[0m [32m42%[0m
+### ship plan paused
+🧬 [32m[1mship[0m 🗺️ [32m[1mplan[0m [2m▓▓▓▓░░░░░[0m [2m4/8[0m 🧠 [31m[1m⏸ paused[0m
+### ship plan paused, with context
+🧬 [32m[1mship[0m 🗺️ [32m[1mplan[0m [2m▓▓▓▓░░░░░[0m [2m4/8[0m 🧠 [31m[1m⏸ paused[0m [2m|[0m [32m42%[0m
+### ship plan failed
+🧬 [32m[1mship[0m 🗺️ [32m[1mplan[0m [2m▓▓▓▓░░░░░[0m [2m4/8[0m 🧠 [31m[1m✗ failed[0m
+### ship plan failed, with context
+🧬 [32m[1mship[0m 🗺️ [32m[1mplan[0m [2m▓▓▓▓░░░░░[0m [2m4/8[0m 🧠 [31m[1m✗ failed[0m [2m|[0m [32m42%[0m
+### ship tasks running
+🧬 [32m[1mship[0m 📋 [32m[1mtasks[0m [2m▓▓▓▓▓░░░░[0m [2m5/8[0m 🧠
+### ship tasks running, with context
+🧬 [32m[1mship[0m 📋 [32m[1mtasks[0m [2m▓▓▓▓▓░░░░[0m [2m5/8[0m 🧠 [2m|[0m [32m42%[0m
+### ship tasks paused
+🧬 [32m[1mship[0m 📋 [32m[1mtasks[0m [2m▓▓▓▓▓░░░░[0m [2m5/8[0m 🧠 [31m[1m⏸ paused[0m
+### ship tasks paused, with context
+🧬 [32m[1mship[0m 📋 [32m[1mtasks[0m [2m▓▓▓▓▓░░░░[0m [2m5/8[0m 🧠 [31m[1m⏸ paused[0m [2m|[0m [32m42%[0m
+### ship tasks failed
+🧬 [32m[1mship[0m 📋 [32m[1mtasks[0m [2m▓▓▓▓▓░░░░[0m [2m5/8[0m 🧠 [31m[1m✗ failed[0m
+### ship tasks failed, with context
+🧬 [32m[1mship[0m 📋 [32m[1mtasks[0m [2m▓▓▓▓▓░░░░[0m [2m5/8[0m 🧠 [31m[1m✗ failed[0m [2m|[0m [32m42%[0m
+### ship review-plan running
+🧬 [35m[1mship[0m ✅ [35m[1mreview-plan[0m [2m▓▓▓▓▓▓░░░[0m [2m6/8[0m 🧠
+### ship review-plan running, with context
+🧬 [35m[1mship[0m ✅ [35m[1mreview-plan[0m [2m▓▓▓▓▓▓░░░[0m [2m6/8[0m 🧠 [2m|[0m [32m42%[0m
+### ship review-plan paused
+🧬 [35m[1mship[0m ✅ [35m[1mreview-plan[0m [2m▓▓▓▓▓▓░░░[0m [2m6/8[0m 🧠 [31m[1m⏸ paused[0m
+### ship review-plan paused, with context
+🧬 [35m[1mship[0m ✅ [35m[1mreview-plan[0m [2m▓▓▓▓▓▓░░░[0m [2m6/8[0m 🧠 [31m[1m⏸ paused[0m [2m|[0m [32m42%[0m
+### ship review-plan failed
+🧬 [35m[1mship[0m ✅ [35m[1mreview-plan[0m [2m▓▓▓▓▓▓░░░[0m [2m6/8[0m 🧠 [31m[1m✗ failed[0m
+### ship review-plan failed, with context
+🧬 [35m[1mship[0m ✅ [35m[1mreview-plan[0m [2m▓▓▓▓▓▓░░░[0m [2m6/8[0m 🧠 [31m[1m✗ failed[0m [2m|[0m [32m42%[0m
+### ship implement running
+🧬 [33m[1mship[0m 🔨 [33m[1mimplement[0m [2m▓▓▓▓▓▓▓░░[0m [2m7/8[0m 🧠
+### ship implement running, with context
+🧬 [33m[1mship[0m 🔨 [33m[1mimplement[0m [2m▓▓▓▓▓▓▓░░[0m [2m7/8[0m 🧠 [2m|[0m [32m42%[0m
+### ship implement paused
+🧬 [33m[1mship[0m 🔨 [33m[1mimplement[0m [2m▓▓▓▓▓▓▓░░[0m [2m7/8[0m 🧠 [31m[1m⏸ paused[0m
+### ship implement paused, with context
+🧬 [33m[1mship[0m 🔨 [33m[1mimplement[0m [2m▓▓▓▓▓▓▓░░[0m [2m7/8[0m 🧠 [31m[1m⏸ paused[0m [2m|[0m [32m42%[0m
+### ship implement failed
+🧬 [33m[1mship[0m 🔨 [33m[1mimplement[0m [2m▓▓▓▓▓▓▓░░[0m [2m7/8[0m 🧠 [31m[1m✗ failed[0m
+### ship implement failed, with context
+🧬 [33m[1mship[0m 🔨 [33m[1mimplement[0m [2m▓▓▓▓▓▓▓░░[0m [2m7/8[0m 🧠 [31m[1m✗ failed[0m [2m|[0m [32m42%[0m
+### ship review-code running
+🧬 [35m[1mship[0m 🔎 [35m[1mreview-code[0m [2m▓▓▓▓▓▓▓▓▓[0m [2m8/8[0m 🧠
+### ship review-code running, with context
+🧬 [35m[1mship[0m 🔎 [35m[1mreview-code[0m [2m▓▓▓▓▓▓▓▓▓[0m [2m8/8[0m 🧠 [2m|[0m [32m42%[0m
+### ship review-code paused
+🧬 [35m[1mship[0m 🔎 [35m[1mreview-code[0m [2m▓▓▓▓▓▓▓▓▓[0m [2m8/8[0m 🧠 [31m[1m⏸ paused[0m
+### ship review-code paused, with context
+🧬 [35m[1mship[0m 🔎 [35m[1mreview-code[0m [2m▓▓▓▓▓▓▓▓▓[0m [2m8/8[0m 🧠 [31m[1m⏸ paused[0m [2m|[0m [32m42%[0m
+### ship review-code failed
+🧬 [35m[1mship[0m 🔎 [35m[1mreview-code[0m [2m▓▓▓▓▓▓▓▓▓[0m [2m8/8[0m 🧠 [31m[1m✗ failed[0m
+### ship review-code failed, with context
+🧬 [35m[1mship[0m 🔎 [35m[1mreview-code[0m [2m▓▓▓▓▓▓▓▓▓[0m [2m8/8[0m 🧠 [31m[1m✗ failed[0m [2m|[0m [32m42%[0m
+### ship done
+🧬 [32m[1mship[0m ✅ [32m[1mdone[0m [2m▓▓▓▓▓▓▓▓[0m [2m8/8[0m
+### ship done, with context
+🧬 [32m[1mship[0m ✅ [32m[1mdone[0m [2m▓▓▓▓▓▓▓▓[0m [2m8/8[0m [2m|[0m [32m42%[0m
+### ship finish
+🧬 [32m[1mship[0m 🏁 [32m[1mfinish[0m [2m▓▓▓▓▓▓▓▓▓[0m [2m8/8[0m 🧠
+### ship finish, with context
+🧬 [32m[1mship[0m 🏁 [32m[1mfinish[0m [2m▓▓▓▓▓▓▓▓▓[0m [2m8/8[0m 🧠 [2m|[0m [32m42%[0m
+### ship unknown stage
+🧬 [37m[1mship[0m ⚙️ [37m[1mmystery[0m [2m▓▓▓▓░░░░░[0m [2m4/8[0m 🧠
+### ship unknown stage, with context
+🧬 [37m[1mship[0m ⚙️ [37m[1mmystery[0m [2m▓▓▓▓░░░░░[0m [2m4/8[0m 🧠 [2m|[0m [32m42%[0m
+### ship always
+🧬 [32m[1mship[0m 🗺️ [32m[1mplan[0m [2m▓▓▓▓░░░░░[0m [2m4/8[0m 👁️
+### ship always, with context
+🧬 [32m[1mship[0m 🗺️ [32m[1mplan[0m [2m▓▓▓▓░░░░░[0m [2m4/8[0m 👁️ [2m|[0m [32m42%[0m
+### ship never
+🧬 [32m[1mship[0m 🗺️ [32m[1mplan[0m [2m▓▓▓▓░░░░░[0m [2m4/8[0m 🚀
+### ship never, with context
+🧬 [32m[1mship[0m 🗺️ [32m[1mplan[0m [2m▓▓▓▓░░░░░[0m [2m4/8[0m 🚀 [2m|[0m [32m42%[0m
+### ship one stage
+🧬 [32m[1mship[0m 🗺️ [32m[1mplan[0m [2m▓▓▓▓▓▓▓▓▓[0m [2m1/1[0m 🧠
+### ship one stage, with context
+🧬 [32m[1mship[0m 🗺️ [32m[1mplan[0m [2m▓▓▓▓▓▓▓▓▓[0m [2m1/1[0m 🧠 [2m|[0m [32m42%[0m
+### ship 12 stages
+🧬 [32m[1mship[0m 🗺️ [32m[1mplan[0m [2m▓▓▓▓▓▓▓▓░[0m [2m11/12[0m 🧠
+### ship 12 stages, with context
+🧬 [32m[1mship[0m 🗺️ [32m[1mplan[0m [2m▓▓▓▓▓▓▓▓░[0m [2m11/12[0m 🧠 [2m|[0m [32m42%[0m
+### ship no count
+🧬 [32m[1mship[0m 🗺️ [32m[1mplan[0m [2m▓▓▓▓░░░░░[0m [2m4/8[0m 🧠
+### ship no count, with context
+🧬 [32m[1mship[0m 🗺️ [32m[1mplan[0m [2m▓▓▓▓░░░░░[0m [2m4/8[0m 🧠 [2m|[0m [32m42%[0m
+### ship legacy
+🧬 [32m[1mship[0m 📋 [32m[1mtasks[0m [2m▓▓▓▓▓░░░░[0m [2m5/8[0m 🧠
+### ship legacy, with context
+🧬 [32m[1mship[0m 📋 [32m[1mtasks[0m [2m▓▓▓▓▓░░░░[0m [2m5/8[0m 🧠 [2m|[0m [32m42%[0m
+### flow, no runbook
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [32mtasks ✓[0m [2mimpl ○[0m [2m|[0m [2mC ○[0m [2mS ○[0m [2mP ○[0m [2mR ○[0m
+### flow, no runbook, with context
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [32mtasks ✓[0m [2mimpl ○[0m [2m|[0m [2mC ○[0m [2mS ○[0m [2mP ○[0m [2mR ○[0m [2m|[0m [32m42%[0m
+### ship--banner specify running
+🧬 ship 📝 specify ▓░░░░░░░░ 1/8 🧠
+
+### ship--banner specify running, with context
+🧬 ship 📝 specify ▓░░░░░░░░ 1/8 🧠
+
+### ship--banner specify paused
+🧬 ship 📝 specify ▓░░░░░░░░ 1/8 🧠 ⏸ paused
+
+### ship--banner specify paused, with context
+🧬 ship 📝 specify ▓░░░░░░░░ 1/8 🧠 ⏸ paused
+
+### ship--banner specify failed
+🧬 ship 📝 specify ▓░░░░░░░░ 1/8 🧠 ✗ failed
+
+### ship--banner specify failed, with context
+🧬 ship 📝 specify ▓░░░░░░░░ 1/8 🧠 ✗ failed
+
+### ship--banner clarify running
+🧬 ship 🔍 clarify ▓▓░░░░░░░ 2/8 🧠
+
+### ship--banner clarify running, with context
+🧬 ship 🔍 clarify ▓▓░░░░░░░ 2/8 🧠
+
+### ship--banner clarify paused
+🧬 ship 🔍 clarify ▓▓░░░░░░░ 2/8 🧠 ⏸ paused
+
+### ship--banner clarify paused, with context
+🧬 ship 🔍 clarify ▓▓░░░░░░░ 2/8 🧠 ⏸ paused
+
+### ship--banner clarify failed
+🧬 ship 🔍 clarify ▓▓░░░░░░░ 2/8 🧠 ✗ failed
+
+### ship--banner clarify failed, with context
+🧬 ship 🔍 clarify ▓▓░░░░░░░ 2/8 🧠 ✗ failed
+
+### ship--banner review-spec running
+🧬 ship 🔬 review-spec ▓▓▓░░░░░░ 3/8 🧠
+
+### ship--banner review-spec running, with context
+🧬 ship 🔬 review-spec ▓▓▓░░░░░░ 3/8 🧠
+
+### ship--banner review-spec paused
+🧬 ship 🔬 review-spec ▓▓▓░░░░░░ 3/8 🧠 ⏸ paused
+
+### ship--banner review-spec paused, with context
+🧬 ship 🔬 review-spec ▓▓▓░░░░░░ 3/8 🧠 ⏸ paused
+
+### ship--banner review-spec failed
+🧬 ship 🔬 review-spec ▓▓▓░░░░░░ 3/8 🧠 ✗ failed
+
+### ship--banner review-spec failed, with context
+🧬 ship 🔬 review-spec ▓▓▓░░░░░░ 3/8 🧠 ✗ failed
+
+### ship--banner plan running
+🧬 ship 🗺️ plan ▓▓▓▓░░░░░ 4/8 🧠
+
+### ship--banner plan running, with context
+🧬 ship 🗺️ plan ▓▓▓▓░░░░░ 4/8 🧠
+
+### ship--banner plan paused
+🧬 ship 🗺️ plan ▓▓▓▓░░░░░ 4/8 🧠 ⏸ paused
+
+### ship--banner plan paused, with context
+🧬 ship 🗺️ plan ▓▓▓▓░░░░░ 4/8 🧠 ⏸ paused
+
+### ship--banner plan failed
+🧬 ship 🗺️ plan ▓▓▓▓░░░░░ 4/8 🧠 ✗ failed
+
+### ship--banner plan failed, with context
+🧬 ship 🗺️ plan ▓▓▓▓░░░░░ 4/8 🧠 ✗ failed
+
+### ship--banner tasks running
+🧬 ship 📋 tasks ▓▓▓▓▓░░░░ 5/8 🧠
+
+### ship--banner tasks running, with context
+🧬 ship 📋 tasks ▓▓▓▓▓░░░░ 5/8 🧠
+
+### ship--banner tasks paused
+🧬 ship 📋 tasks ▓▓▓▓▓░░░░ 5/8 🧠 ⏸ paused
+
+### ship--banner tasks paused, with context
+🧬 ship 📋 tasks ▓▓▓▓▓░░░░ 5/8 🧠 ⏸ paused
+
+### ship--banner tasks failed
+🧬 ship 📋 tasks ▓▓▓▓▓░░░░ 5/8 🧠 ✗ failed
+
+### ship--banner tasks failed, with context
+🧬 ship 📋 tasks ▓▓▓▓▓░░░░ 5/8 🧠 ✗ failed
+
+### ship--banner review-plan running
+🧬 ship ✅ review-plan ▓▓▓▓▓▓░░░ 6/8 🧠
+
+### ship--banner review-plan running, with context
+🧬 ship ✅ review-plan ▓▓▓▓▓▓░░░ 6/8 🧠
+
+### ship--banner review-plan paused
+🧬 ship ✅ review-plan ▓▓▓▓▓▓░░░ 6/8 🧠 ⏸ paused
+
+### ship--banner review-plan paused, with context
+🧬 ship ✅ review-plan ▓▓▓▓▓▓░░░ 6/8 🧠 ⏸ paused
+
+### ship--banner review-plan failed
+🧬 ship ✅ review-plan ▓▓▓▓▓▓░░░ 6/8 🧠 ✗ failed
+
+### ship--banner review-plan failed, with context
+🧬 ship ✅ review-plan ▓▓▓▓▓▓░░░ 6/8 🧠 ✗ failed
+
+### ship--banner implement running
+🧬 ship 🔨 implement ▓▓▓▓▓▓▓░░ 7/8 🧠
+
+### ship--banner implement running, with context
+🧬 ship 🔨 implement ▓▓▓▓▓▓▓░░ 7/8 🧠
+
+### ship--banner implement paused
+🧬 ship 🔨 implement ▓▓▓▓▓▓▓░░ 7/8 🧠 ⏸ paused
+
+### ship--banner implement paused, with context
+🧬 ship 🔨 implement ▓▓▓▓▓▓▓░░ 7/8 🧠 ⏸ paused
+
+### ship--banner implement failed
+🧬 ship 🔨 implement ▓▓▓▓▓▓▓░░ 7/8 🧠 ✗ failed
+
+### ship--banner implement failed, with context
+🧬 ship 🔨 implement ▓▓▓▓▓▓▓░░ 7/8 🧠 ✗ failed
+
+### ship--banner review-code running
+🧬 ship 🔎 review-code ▓▓▓▓▓▓▓▓▓ 8/8 🧠
+
+### ship--banner review-code running, with context
+🧬 ship 🔎 review-code ▓▓▓▓▓▓▓▓▓ 8/8 🧠
+
+### ship--banner review-code paused
+🧬 ship 🔎 review-code ▓▓▓▓▓▓▓▓▓ 8/8 🧠 ⏸ paused
+
+### ship--banner review-code paused, with context
+🧬 ship 🔎 review-code ▓▓▓▓▓▓▓▓▓ 8/8 🧠 ⏸ paused
+
+### ship--banner review-code failed
+🧬 ship 🔎 review-code ▓▓▓▓▓▓▓▓▓ 8/8 🧠 ✗ failed
+
+### ship--banner review-code failed, with context
+🧬 ship 🔎 review-code ▓▓▓▓▓▓▓▓▓ 8/8 🧠 ✗ failed
+
+### ship--banner done
+🧬 ship ✅ done ▓▓▓▓▓▓▓▓ 8/8
+
+### ship--banner done, with context
+🧬 ship ✅ done ▓▓▓▓▓▓▓▓ 8/8
+
+### ship--banner finish
+🧬 ship 🏁 finish ▓▓▓▓▓▓▓▓▓ 8/8 🧠
+
+### ship--banner finish, with context
+🧬 ship 🏁 finish ▓▓▓▓▓▓▓▓▓ 8/8 🧠
+
+### ship--banner unknown stage
+🧬 ship ⚙️ mystery ▓▓▓▓░░░░░ 4/8 🧠
+
+### ship--banner unknown stage, with context
+🧬 ship ⚙️ mystery ▓▓▓▓░░░░░ 4/8 🧠
+
+### ship--banner always
+🧬 ship 🗺️ plan ▓▓▓▓░░░░░ 4/8 👁️
+
+### ship--banner always, with context
+🧬 ship 🗺️ plan ▓▓▓▓░░░░░ 4/8 👁️
+
+### ship--banner never
+🧬 ship 🗺️ plan ▓▓▓▓░░░░░ 4/8 🚀
+
+### ship--banner never, with context
+🧬 ship 🗺️ plan ▓▓▓▓░░░░░ 4/8 🚀
+
+### ship--banner one stage
+🧬 ship 🗺️ plan ▓▓▓▓▓▓▓▓▓ 1/1 🧠
+
+### ship--banner one stage, with context
+🧬 ship 🗺️ plan ▓▓▓▓▓▓▓▓▓ 1/1 🧠
+
+### ship--banner 12 stages
+🧬 ship 🗺️ plan ▓▓▓▓▓▓▓▓░ 11/12 🧠
+
+### ship--banner 12 stages, with context
+🧬 ship 🗺️ plan ▓▓▓▓▓▓▓▓░ 11/12 🧠
+
+### ship--banner no count
+🧬 ship 🗺️ plan ▓▓▓▓░░░░░ 4/8 🧠
+
+### ship--banner no count, with context
+🧬 ship 🗺️ plan ▓▓▓▓░░░░░ 4/8 🧠
+
+### ship--banner legacy
+🧬 ship 📋 tasks ▓▓▓▓▓░░░░ 5/8 🧠
+
+### ship--banner legacy, with context
+🧬 ship 📋 tasks ▓▓▓▓▓░░░░ 5/8 🧠
+
+### flow--banner, no runbook
+
+### flow--banner, no runbook, with context
+
+### ship with extensions
+🧬 [32m[1mship[0m 🗺️ [32m[1mplan[0m [2m▓▓▓▓░░░░░[0m [2m4/8[0m 🧠 [2m[gates][0m
+### ship with extensions, with context
+🧬 [32m[1mship[0m 🗺️ [32m[1mplan[0m [2m▓▓▓▓░░░░░[0m [2m4/8[0m 🧠 [2m[gates][0m [2m|[0m [32m42%[0m
+### flow all done
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [32mtasks ✓[0m [32mimpl ✓[0m [2m|[0m [32mC ✓[0m [32mS ✓[0m [32mP ✓[0m [32mR ✓[0m [32m[1m🏁[0m
+### flow all done, with context
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [32mtasks ✓[0m [32mimpl ✓[0m [2m|[0m [32mC ✓[0m [32mS ✓[0m [32mP ✓[0m [32mR ✓[0m [32m[1m🏁[0m [2m|[0m [32m42%[0m
+### flow running specify
+🧬 [36m[1mspex[0m [36m[1mspec ▶[0m [32mplan ✓[0m [32mtasks ✓[0m [2mimpl ○[0m [2m|[0m [2mC ○[0m [2mS ○[0m [2mP ○[0m [2mR ○[0m
+### flow running specify, with context
+🧬 [36m[1mspex[0m [36m[1mspec ▶[0m [32mplan ✓[0m [32mtasks ✓[0m [2mimpl ○[0m [2m|[0m [2mC ○[0m [2mS ○[0m [2mP ○[0m [2mR ○[0m [2m|[0m [32m42%[0m
+### flow running clarify
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [32mtasks ✓[0m [2mimpl ○[0m [2m|[0m [36m[1mC ▶[0m [2mS ○[0m [2mP ○[0m [2mR ○[0m
+### flow running clarify, with context
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [32mtasks ✓[0m [2mimpl ○[0m [2m|[0m [36m[1mC ▶[0m [2mS ○[0m [2mP ○[0m [2mR ○[0m [2m|[0m [32m42%[0m
+### flow running review-spec
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [32mtasks ✓[0m [2mimpl ○[0m [2m|[0m [2mC ○[0m [36m[1mS ▶[0m [2mP ○[0m [2mR ○[0m
+### flow running review-spec, with context
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [32mtasks ✓[0m [2mimpl ○[0m [2m|[0m [2mC ○[0m [36m[1mS ▶[0m [2mP ○[0m [2mR ○[0m [2m|[0m [32m42%[0m
+### flow running plan
+🧬 [36m[1mspex[0m [32mspec ✓[0m [36m[1mplan ▶[0m [32mtasks ✓[0m [2mimpl ○[0m [2m|[0m [2mC ○[0m [2mS ○[0m [2mP ○[0m [2mR ○[0m
+### flow running plan, with context
+🧬 [36m[1mspex[0m [32mspec ✓[0m [36m[1mplan ▶[0m [32mtasks ✓[0m [2mimpl ○[0m [2m|[0m [2mC ○[0m [2mS ○[0m [2mP ○[0m [2mR ○[0m [2m|[0m [32m42%[0m
+### flow running tasks
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [36m[1mtasks ▶[0m [2mimpl ○[0m [2m|[0m [2mC ○[0m [2mS ○[0m [2mP ○[0m [2mR ○[0m
+### flow running tasks, with context
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [36m[1mtasks ▶[0m [2mimpl ○[0m [2m|[0m [2mC ○[0m [2mS ○[0m [2mP ○[0m [2mR ○[0m [2m|[0m [32m42%[0m
+### flow running review-plan
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [32mtasks ✓[0m [2mimpl ○[0m [2m|[0m [2mC ○[0m [2mS ○[0m [36m[1mP ▶[0m [2mR ○[0m
+### flow running review-plan, with context
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [32mtasks ✓[0m [2mimpl ○[0m [2m|[0m [2mC ○[0m [2mS ○[0m [36m[1mP ▶[0m [2mR ○[0m [2m|[0m [32m42%[0m
+### flow running implement
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [32mtasks ✓[0m [36m[1mimpl ▶[0m [2m|[0m [2mC ○[0m [2mS ○[0m [2mP ○[0m [2mR ○[0m
+### flow running implement, with context
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [32mtasks ✓[0m [36m[1mimpl ▶[0m [2m|[0m [2mC ○[0m [2mS ○[0m [2mP ○[0m [2mR ○[0m [2m|[0m [32m42%[0m
+### flow running review-code
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [32mtasks ✓[0m [2mimpl ○[0m [2m|[0m [2mC ○[0m [2mS ○[0m [2mP ○[0m [36m[1mR ▶[0m
+### flow running review-code, with context
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [32mtasks ✓[0m [2mimpl ○[0m [2m|[0m [2mC ○[0m [2mS ○[0m [2mP ○[0m [36m[1mR ▶[0m [2m|[0m [32m42%[0m
+### flow without spec dir
+
+### flow without spec dir, with context
+
+### flow runbook drafted
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [32mtasks ✓[0m [32mimpl ✓[0m [2m|[0m [32mC ✓[0m [32mS ✓[0m [2mP ○[0m [2mR ○[0m [2mWT ◌ 0/3[0m
+### flow runbook drafted, with context
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [32mtasks ✓[0m [32mimpl ✓[0m [2m|[0m [32mC ✓[0m [32mS ✓[0m [2mP ○[0m [2mR ○[0m [2mWT ◌ 0/3[0m [2m|[0m [32m42%[0m
+### flow runbook in progress
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [32mtasks ✓[0m [32mimpl ✓[0m [2m|[0m [32mC ✓[0m [32mS ✓[0m [2mP ○[0m [2mR ○[0m [33mWT 1/3[0m
+### flow runbook in progress, with context
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [32mtasks ✓[0m [32mimpl ✓[0m [2m|[0m [32mC ✓[0m [32mS ✓[0m [2mP ○[0m [2mR ○[0m [33mWT 1/3[0m [2m|[0m [32m42%[0m
+### flow runbook passed
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [32mtasks ✓[0m [32mimpl ✓[0m [2m|[0m [32mC ✓[0m [32mS ✓[0m [2mP ○[0m [2mR ○[0m [32mWT ✓ 3/3[0m
+### flow runbook passed, with context
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [32mtasks ✓[0m [32mimpl ✓[0m [2m|[0m [32mC ✓[0m [32mS ✓[0m [2mP ○[0m [2mR ○[0m [32mWT ✓ 3/3[0m [2m|[0m [32m42%[0m
+### flow runbook passed, all done
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [32mtasks ✓[0m [32mimpl ✓[0m [2m|[0m [32mC ✓[0m [32mS ✓[0m [32mP ✓[0m [32mR ✓[0m [32mWT ✓ 3/3[0m [32m[1m🏁[0m
+### flow runbook passed, all done, with context
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [32mtasks ✓[0m [32mimpl ✓[0m [2m|[0m [32mC ✓[0m [32mS ✓[0m [32mP ✓[0m [32mR ✓[0m [32mWT ✓ 3/3[0m [32m[1m🏁[0m [2m|[0m [32m42%[0m
+### flow runbook failed
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [32mtasks ✓[0m [32mimpl ✓[0m [2m|[0m [32mC ✓[0m [32mS ✓[0m [2mP ○[0m [2mR ○[0m [31mWT ✗ 2/3[0m
+### flow runbook failed, with context
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [32mtasks ✓[0m [32mimpl ✓[0m [2m|[0m [32mC ✓[0m [32mS ✓[0m [2mP ○[0m [2mR ○[0m [31mWT ✗ 2/3[0m [2m|[0m [32m42%[0m
+### flow runbook stale
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [32mtasks ✓[0m [32mimpl ✓[0m [2m|[0m [32mC ✓[0m [32mS ✓[0m [2mP ○[0m [2mR ○[0m [33mWT ⟳ 0/3[0m
+### flow runbook stale, with context
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [32mtasks ✓[0m [32mimpl ✓[0m [2m|[0m [32mC ✓[0m [32mS ✓[0m [2mP ○[0m [2mR ○[0m [33mWT ⟳ 0/3[0m [2m|[0m [32m42%[0m
+### flow runbook with an unknown status
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [32mtasks ✓[0m [32mimpl ✓[0m [2m|[0m [32mC ✓[0m [32mS ✓[0m [2mP ○[0m [2mR ○[0m
+### flow runbook with an unknown status, with context
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [32mtasks ✓[0m [32mimpl ✓[0m [2m|[0m [32mC ✓[0m [32mS ✓[0m [2mP ○[0m [2mR ○[0m [2m|[0m [32m42%[0m
+### flow runbook with 120 steps
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [32mtasks ✓[0m [32mimpl ✓[0m [2m|[0m [32mC ✓[0m [32mS ✓[0m [2mP ○[0m [2mR ○[0m [33mWT 100/120[0m
+### flow runbook with 120 steps, with context
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [32mtasks ✓[0m [32mimpl ✓[0m [2m|[0m [32mC ✓[0m [32mS ✓[0m [2mP ○[0m [2mR ○[0m [33mWT 100/120[0m [2m|[0m [32m42%[0m
+### flow runbook without steps
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [32mtasks ✓[0m [32mimpl ✓[0m [2m|[0m [32mC ✓[0m [32mS ✓[0m [2mP ○[0m [2mR ○[0m [2mWT ◌ 0/0[0m
+### flow runbook without steps, with context
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [32mtasks ✓[0m [32mimpl ✓[0m [2m|[0m [32mC ✓[0m [32mS ✓[0m [2mP ○[0m [2mR ○[0m [2mWT ◌ 0/0[0m [2m|[0m [32m42%[0m
+### flow runbook without a header
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [32mtasks ✓[0m [32mimpl ✓[0m [2m|[0m [32mC ✓[0m [32mS ✓[0m [2mP ○[0m [2mR ○[0m
+### flow runbook without a header, with context
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [32mtasks ✓[0m [32mimpl ✓[0m [2m|[0m [32mC ✓[0m [32mS ✓[0m [2mP ○[0m [2mR ○[0m [2m|[0m [32m42%[0m
+### flow runbook in the scratch folder
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [32mtasks ✓[0m [32mimpl ✓[0m [2m|[0m [32mC ✓[0m [32mS ✓[0m [2mP ○[0m [2mR ○[0m [33mWT 2/4[0m
+### flow runbook in the scratch folder, with context
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [32mtasks ✓[0m [32mimpl ✓[0m [2m|[0m [32mC ✓[0m [32mS ✓[0m [2mP ○[0m [2mR ○[0m [33mWT 2/4[0m [2m|[0m [32m42%[0m
+### flow with collab
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [32mtasks ✓[0m [32mimpl ✓[0m [2m|[0m [32mC ✓[0m [32mS ✓[0m [32mP ✓[0m [32mR ✓[0m [2mT ○[0m [33mWT 2/4[0m [2m[collab, gates][0m
+### flow with collab, with context
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [32mtasks ✓[0m [32mimpl ✓[0m [2m|[0m [32mC ✓[0m [32mS ✓[0m [32mP ✓[0m [32mR ✓[0m [2mT ○[0m [33mWT 2/4[0m [2m[collab, gates][0m [2m|[0m [32m42%[0m
+### flow with collab, triage done
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [32mtasks ✓[0m [32mimpl ✓[0m [2m|[0m [32mC ✓[0m [32mS ✓[0m [32mP ✓[0m [32mR ✓[0m [32mT ✓[0m [33mWT 2/4[0m [32m[1m🏁[0m [2m[collab, gates][0m
+### flow with collab, triage done, with context
+🧬 [36m[1mspex[0m [32mspec ✓[0m [32mplan ✓[0m [32mtasks ✓[0m [32mimpl ✓[0m [2m|[0m [32mC ✓[0m [32mS ✓[0m [32mP ✓[0m [32mR ✓[0m [32mT ✓[0m [33mWT 2/4[0m [32m[1m🏁[0m [2m[collab, gates][0m [2m|[0m [32m42%[0m
+### watch passing
+👀 [36m[1mPR #42[0m [2m|[0m [2m5m[0m [2m|[0m [32mCI ✓[0m
+### watch passing, with context
+👀 [36m[1mPR #42[0m [2m|[0m [2m5m[0m [2m|[0m [32mCI ✓[0m [2m|[0m [32m42%[0m
+### watch failing
+👀 [36m[1mPR #42[0m [2m|[0m [2m5m[0m [2m|[0m [31mCI ✗[0m
+### watch failing, with context
+👀 [36m[1mPR #42[0m [2m|[0m [2m5m[0m [2m|[0m [31mCI ✗[0m [2m|[0m [32m42%[0m
+### watch pending
+👀 [36m[1mPR #42[0m [2m|[0m [2m5m[0m [2m|[0m [33mCI …[0m
+### watch pending, with context
+👀 [36m[1mPR #42[0m [2m|[0m [2m5m[0m [2m|[0m [33mCI …[0m [2m|[0m [32m42%[0m
+### watch none
+👀 [36m[1mPR #42[0m [2m|[0m [2m5m[0m [2m|[0m [2mCI —[0m
+### watch none, with context
+👀 [36m[1mPR #42[0m [2m|[0m [2m5m[0m [2m|[0m [2mCI —[0m [2m|[0m [32m42%[0m
+### watch other
+👀 [36m[1mPR #42[0m [2m|[0m [2m5m[0m [2m|[0m [37mCI ?[0m
+### watch other, with context
+👀 [36m[1mPR #42[0m [2m|[0m [2m5m[0m [2m|[0m [37mCI ?[0m [2m|[0m [32m42%[0m
+### watch counts
+👀 [36m[1mPR #42[0m [2m|[0m [2m5m[0m [2m|[0m [33mCI …[0m [31mF:1[0m [2m|[0m [35mT:2[0m
+### watch counts, with context
+👀 [36m[1mPR #42[0m [2m|[0m [2m5m[0m [2m|[0m [33mCI …[0m [31mF:1[0m [2m|[0m [35mT:2[0m [2m|[0m [32m42%[0m
+### watch default timeout, before
+👀 [36m[1mPR #42[0m [2m|[0m [2m24m[0m [2m|[0m [33mCI …[0m
+### watch default timeout, before, with context
+👀 [36m[1mPR #42[0m [2m|[0m [2m24m[0m [2m|[0m [33mCI …[0m [2m|[0m [32m42%[0m
+### watch default timeout, close
+👀 [36m[1mPR #42[0m [2m|[0m [2m25m[0m [2m|[0m [33mCI …[0m [31m[1m⏰[0m
+### watch default timeout, close, with context
+👀 [36m[1mPR #42[0m [2m|[0m [2m25m[0m [2m|[0m [33mCI …[0m [31m[1m⏰[0m [2m|[0m [32m42%[0m
+### watch timeout 120, before
+👀 [36m[1mPR #42[0m [2m|[0m [2m114m[0m [2m|[0m [33mCI …[0m
+### watch timeout 120, before, with context
+👀 [36m[1mPR #42[0m [2m|[0m [2m114m[0m [2m|[0m [33mCI …[0m [2m|[0m [32m42%[0m
+### watch timeout 120, close
+👀 [36m[1mPR #42[0m [2m|[0m [2m115m[0m [2m|[0m [33mCI …[0m [31m[1m⏰[0m
+### watch timeout 120, close, with context
+👀 [36m[1mPR #42[0m [2m|[0m [2m115m[0m [2m|[0m [33mCI …[0m [31m[1m⏰[0m [2m|[0m [32m42%[0m
+### watch timeout 0
+👀 [36m[1mPR #42[0m [2m|[0m [2m5m[0m [2m|[0m [33mCI …[0m [31m[1m⏰[0m
+### watch timeout 0, with context
+👀 [36m[1mPR #42[0m [2m|[0m [2m5m[0m [2m|[0m [33mCI …[0m [31m[1m⏰[0m [2m|[0m [32m42%[0m
+### watch PR 1234
+👀 [36m[1mPR #1234[0m [2m|[0m [2m5m[0m [2m|[0m [33mCI …[0m
+### watch PR 1234, with context
+👀 [36m[1mPR #1234[0m [2m|[0m [2m5m[0m [2m|[0m [33mCI …[0m [2m|[0m [32m42%[0m

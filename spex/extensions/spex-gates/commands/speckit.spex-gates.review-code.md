@@ -492,7 +492,7 @@ This is not just code quality review; it's **spec validation**.
 **MANDATORY: Update flow state.** This MUST run on every exit path. Use the flow state script:
 
 ```bash
-FLOW_STATE=".specify/extensions/spex-gates/scripts/spex-flow-state.sh" && [ -x "$FLOW_STATE" ] && "$FLOW_STATE" gate review-code && "$FLOW_STATE" implemented
+FLOW_STATE=".specify/extensions/spex-gates/scripts/spex-flow-state.sh" && [ -x "$FLOW_STATE" ] && { "$FLOW_STATE" gate review-code || true; "$FLOW_STATE" implemented; }
 ```
 
 This updates the status line to show both `impl ✓` and `R ✓`. If code review passed, implementation is by definition complete.
