@@ -18,7 +18,7 @@ Earlier deep reviews left 33 small findings in `brainstorm/idea-inbox.md`. 26 of
 
 ### Session 2026-12-22
 
-- Q: Which reviews may the nested implementation marker suppress? → A: Only a review that starts while evolve's own implementation run is active. The marker is removed when that run ends and expires after 2 hours.
+- Q: Which reviews may the nested implementation marker suppress? → A: Only a review that starts while evolve's own implementation run is active. The marker is removed when that run ends. After an interrupted run it can suppress reviews until it is cleared or expires after 2 hours.
 - Q: What does the status line show when a progress value is invalid? → A: Nothing for that segment. All other parts, a chained earlier status line included, behave as they do today for a missing value.
 - Q: Which commands count as a leading `cd`? → A: Only a command that starts with `cd <literal dir> &&` and contains no other `cd`. Further commands may stand between it and `git commit`, for example `cd <dir> && git add -A && git commit`.
 - Q: What happens to help text that differs between the two help files? → A: `spex/docs/help.md` is the source. A line that exists only in the other copy moves over only when it matches the current behavior.
@@ -55,7 +55,7 @@ A user works in a project whose spex state file or runbook is damaged or was tam
 
 **Acceptance Scenarios**:
 
-1. **Given** a state file whose numeric fields hold a shell expression, **When** the status line renders in any mode, **Then** nothing is executed and no progress is shown for that state.
+1. **Given** a state file whose numeric fields hold a shell expression, **When** the status line renders in any mode, **Then** nothing is executed and the segment that depends on the value is hidden.
 2. **Given** a valid state file, **When** the status line renders, **Then** its output is byte-identical to the output before this feature.
 3. **Given** a fixture that starts but cannot be recorded, **When** the start command ends, **Then** the fixture is stopped again and the command fails with a message.
 4. **Given** a spec directory argument that resolves outside the project, **When** the runbook location is requested, **Then** the command fails and creates nothing.
@@ -89,8 +89,8 @@ A user runs init or setup. When it is refused, the previous selection still appl
 
 **Acceptance Scenarios**:
 
-1. **Given** a selection that needs the git extension and no way to enable it, **When** setup is refused, **Then** no extension was reinstalled, and the enabled extensions and the stored selection are the ones from before.
-2. **Given** the init path without the setup workflow, **When** installing or rendering an extension fails, **Then** the error is shown, the exit code is not 0, and `READY` is not printed.
+1. **Given** a selection that needs the git extension and no way to enable it, **When** setup is refused, **Then** the enabled extensions and the stored selection are the ones from before, and the setup workflow and the init script have not reinstalled any extension.
+2. **Given** any init path of the init script, **When** installing or rendering an extension fails, **Then** the error is shown, the exit code is not 0, neither `READY` nor `RESTART_REQUIRED` is printed, and no extension outside the selection stays enabled.
 3. **Given** the setup's Python scripts have no executable bit, **When** setup runs, **Then** it completes.
 4. **Given** a repository with its own `./spex` directory, **When** the user runs `$cc-spex-init` without `SPEX_SOURCE`, **Then** the bundled source is used and one line explains how to opt in to `./spex`.
 5. **Given** `SPEX_SOURCE=./spex`, **When** the maintainer runs `$cc-spex-init` in the spex repository, **Then** the repository source is used.
@@ -156,7 +156,7 @@ A maintainer runs all suites with one command, edits help text once, and sees th
 **Group 1: State and shell safety**
 
 - **FR-001** (flow-state-unconditional-update): At the end of review-code and of deep review, the "implemented" update MUST run whether or not the review-code gate update succeeded.
-- **FR-002** (claude-statusline-arithmetic-hardening): The status line MUST use a value from a state file or runbook in a calculation only when it is a plain decimal number without a leading zero (except `0`) and within its field's range: ship stage index and stage count at most 2 digits, count at least 1, index not above count; watch timeout and runbook step counts at most 6 digits. A present but invalid value MUST hide the affected segment and MUST NOT be evaluated. A missing value MUST keep its current default. Values that are only displayed, such as the pull request number, are not restricted by this rule.
+- **FR-002** (claude-statusline-arithmetic-hardening): The status line MUST use a value from a state file or runbook in a calculation only when it is a plain decimal number without a leading zero (except `0`) and within its field's range: ship stage index and stage count at most 2 digits, count at least 1, index not above count; watch timeout and runbook step counts at most 6 digits. A present but invalid value MUST NOT be evaluated and MUST hide the affected segment: the ship line for index and count, the walkthrough segment for step counts, and the timeout warning for the watch timeout. A missing value MUST keep its current default. Values that are only displayed, such as the pull request number, are not restricted by this rule.
 - **FR-003** (claude-statusline-arithmetic-hardening): For valid state files the status line output MUST be byte-identical to the output before this feature, in ship, flow, watch and banner mode.
 - **FR-004** (fixture-start-record-atomicity): When a fixture was started but cannot be recorded, the start command MUST stop exactly that fixture, print an error that names it, and exit non-zero. If stopping fails too, the message MUST contain the manual teardown command. When a container command succeeds without printing an id, the message MUST say that a container may still be running.
 - **FR-005** (preserve-path-containment-guard): The runbook `locate` command MUST reject a spec directory whose resolved path is not inside the project, with a non-zero exit code and without creating anything.
@@ -166,7 +166,7 @@ A maintainer runs all suites with one command, edits help text once, and sees th
 - **FR-006** (fingerprint-algorithm-version): The verification record MUST store the version of the fingerprint algorithm in its own field, separate from the record format version, which stays unchanged. A record with a missing or different algorithm version MUST be reported as `stale`.
 - **FR-007** (fingerprint-file-mode): The code fingerprint MUST change when a file's executable bit changes. FR-006 and FR-007 MUST ship together, so existing records and runbooks turn stale only once.
 - **FR-008** (hook-project-script-fallback): The commit hooks of Claude Code and Codex, and the shared gate script, MUST NOT run a verification script that the project provides. Without the copy that is installed next to the hook, the code MUST count as not verified.
-- **FR-009** (hook-commit-target-cwd): The commit reminder MUST recognize `git -C <dir> commit` and `git -C <dir> add` like the forms without `-C`. It MUST evaluate the checkout that the commit targets when the command uses `git -C <dir>`, or starts with `cd <dir> &&` and contains no other `cd`. Further commands may stand between the `cd` and the commit. The target MUST be resolved to the top level of its checkout. This covers the branch, the feature, the changed files and the record. For a `cd` target that cannot be determined, the session's directory decides. For a `git -C` target that cannot be determined, there is no reminder.
+- **FR-009** (hook-commit-target-cwd): The commit reminder MUST recognize `git -C <dir> commit` and `git -C <dir> add` like the forms without `-C`. It MUST evaluate the checkout that the commit targets when the command uses `git -C <dir>`, or starts with `cd <dir> &&` and contains no other `cd`. Further commands may stand between the `cd` and the commit. With several commits in one command, the first one decides, and only a `git add` for the same checkout counts as staging for it. The target MUST be resolved to the top level of its checkout. This covers the branch, the feature, the changed files and the record. For a `cd` target that cannot be determined, the session's directory decides. For a `git -C` target that cannot be determined, there is no reminder.
 - **FR-010** (hook-commit-target-cwd): The Claude Code hook and the shared gate script, which Codex and OpenCode call, MUST give the same answer for the same command and directory.
 - **FR-011** (verify-record-forgeable): When finish accepts a recorded pass instead of verifying, it MUST print when the pass was recorded, at which commit, and for which feature. The record check MUST return all three. A missing value MUST be shown as unknown.
 - **FR-012** (test-record-survives-clear): An automated test MUST prove that a recorded pass is still valid after the spex state file was created, changed and removed, and after both cleanup commands (`spex-init.sh --clear` and `spex-flow-state.sh cleanup`) ran. It MUST also check that the clear command's text removes nothing in the git directory.
@@ -175,13 +175,13 @@ A maintainer runs all suites with one command, edits help text once, and sees th
 **Group 3: Walkthrough runbook**
 
 - **FR-014** (statusline-python-per-render): Rendering the status line in Claude Code MUST NOT start a Python interpreter. The walkthrough segment MUST stay byte-identical for every runbook status.
-- **FR-015** (shared-frontmatter-parser): All readers of the runbook header MUST apply one validity rule: every line is `key: value`, the keys `status`, `mode`, `steps_total` and `step_results` exist, and `steps_total` is a whole number. The checker MUST change to match it. Every reader MUST name the canonical writer in a comment, and one automated test MUST run all readers against the same valid and invalid runbooks.
+- **FR-015** (shared-frontmatter-parser): All readers of the runbook header MUST apply one validity rule: every non-blank line is `key:` with an optional value, the keys `status`, `mode`, `steps_total` and `step_results` exist, and `steps_total` follows the number format of FR-002. The checker and the status command MUST change to match it. Every reader MUST name the canonical writer in a comment, and one automated test MUST run all readers against the same valid and invalid runbooks.
 - **FR-016** (runbook-version-unused): The runbook version field MUST stay in the header. The code that writes it MUST say that nothing reads it yet and what it is for.
 
 **Group 4: Worktree repair**
 
 - **FR-017** (custom-branch-repair-gap): When finalize or adopt runs in the main checkout on a branch for which a worktree was prepared under exactly that name, whatever the name looks like, it MUST hand back the state, remove the unused prepared worktree, and move the branch into a new one, as finalize does today for branches that follow the naming pattern. When the prepared worktree has changes, it MUST change nothing and say so.
-- **FR-018** (custom-branch-repair-gap): For any other branch that does not follow the naming pattern, finalize and adopt MUST change nothing. Adopt on a branch that follows the pattern and has no prepared worktree MUST behave as before.
+- **FR-018** (custom-branch-repair-gap): For any other branch that does not follow the naming pattern, finalize and adopt MUST change nothing. Adopt on a branch that follows the pattern MUST behave as before when no worktree was prepared for exactly that name, also when a worktree with a provisional name exists.
 
 **Group 5: Evolve and converge**
 
@@ -197,8 +197,8 @@ A maintainer runs all suites with one command, edits help text once, and sees th
 
 **Group 7: Items that build on the multi-harness change (last, one commit each)**
 
-- **FR-025** (apply-before-persist-window): In the setup workflow and in the init script (also with `--refresh` and `--update`), the git extension check MUST run after the selection is known and before the first extension is reinstalled. In the init command it MUST run before the selection is applied. A refusal MUST leave the enabled extensions and the stored selection as they were. The existing one-time cleanup of an outdated spex-detach entry in the stored selection may still happen.
-- **FR-026** (legacy-init-path-errors): Every init path of the init script MUST treat a single extension that fails to install or render as a failure: show the error, exit with an error code, and not print `READY` or `RESTART_REQUIRED`.
+- **FR-025** (apply-before-persist-window): In the setup workflow and in the init script (also with `--refresh` and `--update`), the git extension check MUST run after the selection is known and before the first extension is reinstalled. In the init command it MUST run before the selection is applied; there, "before" means the state when that step starts. A refusal MUST leave the enabled extensions and the stored selection as they were. The existing one-time cleanup of an outdated spex-detach entry in the stored selection may still happen.
+- **FR-026** (legacy-init-path-errors): Every init path of the init script MUST treat a single extension that fails to install or render as a failure: show the error, exit with an error code, and not print `READY` or `RESTART_REQUIRED`. Before it exits, it MUST still apply the selection, or restore the earlier disabled state, so no extension stays enabled by accident.
 - **FR-027** (scripts-via-interpreter): Setup MUST NOT depend on the executable bit of its own Python scripts.
 - **FR-028** (repository-source-trust): `$cc-spex-init`, including its progress display helper, MUST use a project's `./spex` directory only when `SPEX_SOURCE` names it. When such a directory exists and `SPEX_SOURCE` is not set, init MUST use the bundled source and print one line that names the opt-in.
 - **FR-029** (single-source-the-two-help-files): The two help files MUST be identical, with one of them as the source, a sync command and a check that fails when they differ. Content that exists only in the older copy and is still correct MUST be kept.
