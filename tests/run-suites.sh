@@ -92,11 +92,19 @@ for file in "${SELECTED[@]}"; do
 done
 
 LOGS=$(mktemp -d "${TMPDIR:-/tmp}/spex-suites.XXXXXX") || exit 1
+# Every unit runs in its own process group, so stopping the runner also stops
+# the suites and what they started. TERM first: a suite cleans up on exit.
 stop_all() {
-  local pids
+  local pid pids tries=0
   pids=$(jobs -p)
-  # shellcheck disable=SC2086
-  [ -z "$pids" ] || kill $pids 2>/dev/null
+  for pid in $pids; do kill -TERM -- "-$pid" 2>/dev/null; done
+  for pid in $pids; do
+    while kill -0 -- "-$pid" 2>/dev/null && [ "$tries" -lt 50 ]; do
+      sleep 0.1
+      tries=$((tries + 1))
+    done
+    kill -KILL -- "-$pid" 2>/dev/null
+  done
   rm -rf "$LOGS"
 }
 trap stop_all EXIT
@@ -146,7 +154,9 @@ next=0
 ACTIVE=()
 while [ "$next" -lt ${#UNITS[@]} ] || [ ${#ACTIVE[@]} -gt 0 ]; do
   while [ "$next" -lt ${#UNITS[@]} ] && [ ${#ACTIVE[@]} -lt "$JOBS" ]; do
+    set -m # job control: the unit gets its own process group
     run_unit "$next" &
+    set +m
     ACTIVE+=("$next:$!")
     next=$((next + 1))
   done

@@ -114,6 +114,24 @@ suite test_killed 'kill -9 $$'
 run test_killed
 assert_eq "a killed suite counts as failed" "1" "$RC"
 
+echo "=== Test: stopping the runner stops the suites ==="
+suite test_long "sleep 47 & echo \"\$\$ \$!\" > '$WORK/pids'; wait"
+for jobs in 1 2; do
+  rm -f "$WORK/pids"
+  bash "$WORK/tests/run-suites.sh" -j "$jobs" test_long >/dev/null 2>&1 &
+  RUNNER=$!
+  for _ in $(seq 100); do [ ! -s "$WORK/pids" ] || break; sleep 0.1; done
+  read -r SUITE_PID CHILD_PID < "$WORK/pids"
+  kill -TERM "$RUNNER"
+  RC=0
+  wait "$RUNNER" || RC=$?
+  assert_eq "-j $jobs: exit 143" "143" "$RC"
+  assert_eq "-j $jobs: the suite is gone" "gone" "$(kill -0 "$SUITE_PID" 2>/dev/null && echo there || echo gone)"
+  assert_eq "-j $jobs: so is what it started" "gone" "$(kill -0 "$CHILD_PID" 2>/dev/null && echo there || echo gone)"
+  kill "$SUITE_PID" "$CHILD_PID" 2>/dev/null || true
+done
+rm "$WORK/tests/test_long.sh"
+
 echo "=== Test: parts ==="
 {
   echo '#!/usr/bin/env bash'
@@ -143,6 +161,18 @@ echo "=== Test: the real directory ==="
 OUT=$(bash "$SCRIPT_DIR/run-suites.sh" --list)
 assert_lacks "the marketplace suite is not in the real list" "$OUT" "test_marketplace_install"
 assert_eq "every other suite is" "$(cd "$SCRIPT_DIR" && printf '%s\n' test_*.sh test_*.py | grep -v marketplace_install | sed 's/\.[a-z]*$//' | sort)" "$(printf '%s\n' "$OUT" | sort)"
+
+
+echo "=== Test: the real wiring ==="
+SETUP_SUITE="$SCRIPT_DIR/test_workflow_setup.sh"
+assert_eq "the slowest suite lists every part it has" \
+  "$(grep -oE '^part_[a-z_]+\(\)' "$SETUP_SUITE" | sed -e 's/^part_//' -e 's/()$//' | sort)" \
+  "$(bash "$SETUP_SUITE" --list-parts | tr '-' '_' | sort)"
+assert_eq "the runner recognizes that it has parts" "yes" \
+  "$(grep -q '^ *--list-parts)' "$SETUP_SUITE" && echo yes || echo no)"
+MAKEFILE="$SCRIPT_DIR/../Makefile"
+assert_has "make test runs the runner" "$(grep -A1 '^test:' "$MAKEFILE")" 'tests/run-suites.sh -j $(JOBS)'
+assert_has "make release runs the tests before the install test" "$(grep '^release:' "$MAKEFILE")" " test test-install"
 
 echo ""
 echo "=== Results: $PASS passed, $FAIL failed ==="
