@@ -36,7 +36,7 @@ set -f
 
 # The optional spex extensions this script enforces. Keep in sync with
 # EXTENSIONS in spex-setup-profile.py, the install-ext-* steps in setup.yml
-# and install_order in spex-init.sh.
+# and SPEX_EXTENSIONS in spex-init.sh.
 OPTIONAL_EXTENSIONS="spex-gates spex-worktrees spex-deep-review spex-teams spex-collab spex-detach"
 REGISTRY=".specify/extensions/.registry"
 

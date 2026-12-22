@@ -14,7 +14,9 @@
 #   spex-flow-state.sh nested-implement active    # Exit 0 and a message while it runs, else exit 1
 #   spex-flow-state.sh nested-implement end       # It ended, or the marker is a leftover
 #
-# Gate actions output confirmation to stdout; other actions are silent unless an error occurs.
+# `gate` prints a confirmation. `nested-implement active` prints one line while the
+# marker is active, and exits 1 without output otherwise. All other actions are
+# silent unless an error occurs.
 # Must be run from the project root.
 
 set -euo pipefail
@@ -25,7 +27,8 @@ STATE_FILE="${SHIP_STATE_FILE:-.specify/.spex-state}"
 # holds the start time in epoch seconds. The review hooks of that run are
 # skipped while it is there, so the review does not call itself. The name
 # matches the `/.*-state*` pattern that spex-worktree.sh excludes when it copies
-# the configuration, so the marker never reaches another worktree.
+# the configuration, so the marker never reaches another worktree. These remove
+# it by name: speckit.spex.clear.md, spex-init.sh --clear, spex-ship-state.py.
 NESTED_FILE="$(dirname "$STATE_FILE")/.spex-nested-state"
 NESTED_MAX_AGE=7200 # seconds; a leftover of an interrupted run expires
 

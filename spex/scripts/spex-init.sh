@@ -484,6 +484,11 @@ save_detach_config() {
   detach_config save || exit 1
 }
 
+# --- Bundled extensions, in dependency order ---
+# Extensions without dependencies first, then the ones that depend on others
+# (spex-deep-review, spex-teams and spex-collab require spex-gates).
+SPEX_EXTENSIONS=(spex spex-gates spex-worktrees spex-deep-review spex-teams spex-collab spex-detach)
+
 # --- Install bundled extensions ---
 # Returns 1 when setup is refused, or when an extension cannot be installed or
 # rendered. In the second case the selection (or, without a declaration, the
@@ -499,14 +504,9 @@ install_extensions() {
     return 0
   fi
 
-  # Install in dependency order: extensions without dependencies first,
-  # then extensions that depend on others (spex-deep-review, spex-teams,
-  # and spex-collab require spex-gates).
   # Every extension is installed. The enabled set is decided afterwards: the
   # declaration is applied exactly, or (without one) the previous state is
   # restored.
-  local install_order=(spex spex-gates spex-worktrees spex-deep-review spex-teams spex-collab spex-detach)
-
   local registry=".specify/extensions/.registry" prev_disabled=""
   local profile_tool="$plugin_root/scripts/spex-setup-profile.py"
   local apply_tool="$plugin_root/scripts/spex-apply-extensions.sh"
@@ -563,7 +563,7 @@ install_extensions() {
   detach_before=$(jq -r '.extensions["spex-detach"].enabled // "absent"' "$registry" 2>/dev/null || echo absent)
 
   local installed=0 failed="" rc=0 detach_restored=true
-  for ext_id in "${install_order[@]}"; do
+  for ext_id in "${SPEX_EXTENSIONS[@]}"; do
     local ext_path="$extensions_dir/$ext_id"
     [ -f "$ext_path/extension.yml" ] || continue
     # Remove first if already installed (specify extension add skips existing)
@@ -645,8 +645,10 @@ install_extensions() {
     local prev_id
     for prev_id in $prev_disabled; do
       if [ "$(jq -r --arg id "$prev_id" '.extensions[$id].enabled // empty' "$registry" 2>/dev/null)" = "true" ]; then
-        specify extension disable "$prev_id" >/dev/null 2>&1 ||
-          echo "WARNING: could not disable extension '$prev_id' again" >&2
+        if ! specify extension disable "$prev_id" >/dev/null 2>&1; then
+          echo "ERROR: could not disable extension '$prev_id' again; it was disabled before" >&2
+          rc=1
+        fi
       fi
     done
   fi
@@ -674,7 +676,7 @@ restore_after_failed_setup() {
   local before=".specify/extensions/.registry.before" registry=".specify/extensions/.registry" ext
   local enabled='.extensions[$id] | . != null and .enabled != false'
   [ -f "$before" ] || return 0
-  for ext in spex-gates spex-worktrees spex-deep-review spex-teams spex-collab spex-detach; do
+  for ext in "${SPEX_EXTENSIONS[@]:1}"; do # spex itself is always enabled
     jq -e --arg id "$ext" "$enabled" "$registry" >/dev/null 2>&1 || continue
     ! jq -e --arg id "$ext" "$enabled" "$before" >/dev/null 2>&1 || continue
     if specify extension disable "$ext" >/dev/null 2>&1; then
@@ -878,9 +880,10 @@ do_update() {
 
 # --- Clear flow/ship state ---
 do_clear() {
-  local state_file=".specify/.spex-state"
-  if [ -f "$state_file" ]; then
-    rm -f "$state_file"
+  # The second one is the marker of spex-flow-state.sh nested-implement
+  local state_file=".specify/.spex-state" nested_file=".specify/.spex-nested-state"
+  if [ -f "$state_file" ] || [ -f "$nested_file" ]; then
+    rm -f "$state_file" "$nested_file"
     echo "Cleared spex state (flow/ship status line reset)"
   else
     echo "No active spex state to clear"
@@ -988,7 +991,7 @@ case "${1:-}" in
         # run (as on the other paths).
         if detach_config pending; then
           detach_config restore || exit 1
-          echo "ERROR: restoring the spex-detach configuration failed during the install; it is restored now. Run /spex:init again to apply the extension selection." >&2
+          echo "ERROR: restoring the spex-detach configuration failed during the install; it is restored now. Run /spex:init again: spex-detach may still be disabled although it is selected." >&2
         fi
         exit 1
       fi

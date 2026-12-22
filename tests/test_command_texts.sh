@@ -3,6 +3,9 @@
 # Code blocks with logic are extracted and run, everything else is a text check.
 set -euo pipefail
 
+# Isolate from the developer's git config (signing, hooks, global ignores)
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 EXT="$REPO_ROOT/spex/extensions"
@@ -104,6 +107,33 @@ assert_eq "the git directory is unchanged" "$GIT_BEFORE" "$(find "$WORK/clear/.g
 for word in "spex-verif" ".git/" "git-dir" "git-path" "spex-verify-record"; do
   assert_lacks "clear does not mention $word" "$(cat "$CLEAR")" "$word"
 done
+
+echo "=== The init command checks the git extension before it applies the selection (063 FR-025) ==="
+INIT_BLOCK=$(awk '/^```/ { on = 0; next } /^set -e$/ { on = 1 } on' "$REPO_ROOT/spex/skills/init/SKILL.md" |
+  awk '/^RESOLVED=/ { found = 1 } { text = text $0 "\n" } END { if (found) printf "%s", text }' |
+  sed -e "s|<scripts>|$REPO_ROOT/spex/scripts|g" -e 's|<csv>|spex-gates,spex-worktrees|' \
+      -e 's|<permissions>|none|' -e 's|^  \[--harness .*$|  --harness claude)|')
+assert_has "precondition: the block was found" "$INIT_BLOCK" "spex-apply-extensions.sh"
+INIT_DIR="$WORK/init"
+mkdir -p "$INIT_DIR/bin" "$INIT_DIR/.specify/extensions"
+cat > "$INIT_DIR/bin/specify" <<'STUB'
+#!/bin/sh
+# `extension enable|disable <name>` change the registry; git is not available
+[ "$1" = extension ] && [ "$3" != git ] || exit 1
+case "$2" in enable) value=true ;; disable) value=false ;; *) exit 1 ;; esac
+jq --arg id "$3" --argjson value "$value" '.extensions[$id].enabled = $value' .specify/extensions/.registry > registry.new &&
+  mv registry.new .specify/extensions/.registry
+STUB
+chmod +x "$INIT_DIR/bin/specify"
+echo '{"extensions": {"spex": {"enabled": true}, "spex-gates": {"enabled": true}, "spex-worktrees": {"enabled": false}, "spex-collab": {"enabled": true}}}' \
+  > "$INIT_DIR/.specify/extensions/.registry"
+REGISTRY_BEFORE=$(jq -cS . "$INIT_DIR/.specify/extensions/.registry")
+INIT_RC=0
+INIT_OUT=$(cd "$INIT_DIR" && PATH="$INIT_DIR/bin:$PATH" bash -c "$INIT_BLOCK" 2>&1) || INIT_RC=$?
+assert_eq "refused" "1" "$INIT_RC"
+assert_has "says why" "$INIT_OUT" "ERROR: spex-worktrees requires the spec-kit git extension"
+assert_eq "the enabled extensions are unchanged" "$REGISTRY_BEFORE" "$(jq -cS . "$INIT_DIR/.specify/extensions/.registry")"
+assert_eq "no selection was stored" "no" "$([ -e "$INIT_DIR/.specify/spex.json" ] && echo yes || echo no)"
 
 echo "=== Finish names the recorded pass, submit explains the leftover state (063 FR-011, FR-013) ==="
 FINISH="$EXT/spex/commands/speckit.spex.finish.md"

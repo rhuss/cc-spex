@@ -278,6 +278,7 @@ check_state
 assert_eq "record without the version is stale" "stale" "$STATE"
 assert_eq "record without the version exits 1" "1" "$RC"
 assert_eq "missing version is returned as null" "null" "$("$RECORD" check | jq .fingerprint_version)"
+assert_eq "the reason is the version" "fingerprint-version" "$("$RECORD" check | jq -r .reason)"
 for value in 1 3 '"2"' '"x"' null '[2]'; do
   edit_record ".fingerprint_version = $value"
   check_state
@@ -286,6 +287,9 @@ done
 printf '%s' "$GOOD" > "$P"
 check_state
 assert_eq "the unchanged record is verified" "verified" "$STATE"
+assert_eq "no reason then" "null" "$("$RECORD" check | jq .reason)"
+echo 'echo other' >> src/app.sh
+assert_eq "and none for changed code" "stale null" "$("$RECORD" check | jq -r '"\(.state) \(.reason)"')"
 cleanup
 
 echo "=== Test: a mode change makes stale (spec 063 FR-007) ==="
@@ -361,8 +365,10 @@ still_verified "after the state file was changed"
 rm .specify/.spex-state
 still_verified "after the state file was removed"
 echo '{"mode":"flow"}' > .specify/.spex-state
+date +%s > .specify/.spex-nested-state
 bash "$REPO_ROOT/spex/scripts/spex-init.sh" --clear >/dev/null
 assert_eq "spex-init.sh --clear removed the state" "gone" "$([ -e .specify/.spex-state ] && echo there || echo gone)"
+assert_eq "and the nested implementation marker (FR-021)" "gone" "$([ -e .specify/.spex-nested-state ] && echo there || echo gone)"
 still_verified "after spex-init.sh --clear"
 echo '{"mode":"flow"}' > .specify/.spex-state
 bash "$REPO_ROOT/spex/scripts/spex-flow-state.sh" cleanup

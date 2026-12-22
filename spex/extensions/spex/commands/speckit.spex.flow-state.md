@@ -42,4 +42,4 @@ If invoked with `--spec-dir` context available (e.g., the spec directory is know
 | `cleanup` | (manual) | Remove state file and the nested implementation marker |
 | `nested-implement begin\|active\|end` | (used by evolve and the review commands) | Mark an implementation run that evolve starts inside a code review, so its review hooks are skipped |
 
-All commands are silent (no output) unless an error occurs. Ship mode state files are never overwritten.
+`gate` prints a confirmation. `nested-implement active` prints one line and exits 0 while the marker is active, and exits 1 without output otherwise. All other commands are silent unless an error occurs. Ship mode state files are never overwritten.
