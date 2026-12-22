@@ -108,8 +108,10 @@ check_ready() {
   [ -d .specify ] || return 1
   [ -f .specify/templates/spec-template.md ] || return 1
   # Verify all core skill files exist
+  local skills=.claude/skills
+  [ "$(harnesses list | head -1)" != codex ] || skills=.agents/skills
   for cmd in specify plan implement tasks clarify; do
-    [ -f ".claude/skills/speckit-${cmd}/SKILL.md" ] || return 1
+    [ -f "$skills/speckit-${cmd}/SKILL.md" ] || return 1
   done
   return 0
 }
@@ -375,6 +377,11 @@ detect_agent() {
   fi
 }
 
+# --- Set up every harness of the project (see spex-harnesses.sh) ---
+harnesses() {
+  sh "$(dirname "$0")/spex-harnesses.sh" "$@"
+}
+
 # --- Install agent-specific adapter hooks ---
 install_agent_adapter() {
   local agent="${1:-claude}"
@@ -637,6 +644,13 @@ install_extensions() {
       fi
     fi
   fi
+
+  # Reinstalling dropped the extension skills of every harness and rendered
+  # them, with neutral markers, only for the default one.
+  if ! harnesses render; then
+    echo "ERROR: could not render the extension skills" >&2
+    exit 1
+  fi
 }
 
 # True when spex-worktrees is enabled but the git extension is not.
@@ -724,7 +738,7 @@ do_init() {
   ls .claude/skills/speckit-*/SKILL.md &>/dev/null 2>&1 && had_skills=true
 
   echo "Initializing spec-kit..."
-  if ! specify init --here --integration claude --script sh --force; then
+  if ! harnesses --with-running init; then
     echo "ERROR: specify init failed"
     exit 1
   fi
@@ -801,7 +815,7 @@ do_refresh() {
 
   preserve_templates
   echo "Refreshing project templates..."
-  if ! specify init --here --integration claude --script sh --force; then
+  if ! harnesses --with-running init; then
     echo "ERROR: specify init failed"
     exit 1
   fi
@@ -834,7 +848,10 @@ do_update() {
 
   echo ""
   echo "Refreshing project setup..."
-  specify init --here --integration claude --script sh --force
+  if ! harnesses --with-running init; then
+    echo "ERROR: specify init failed"
+    exit 1
+  fi
   install_extensions
   run_detach_ensure
   install_agent_adapter "$(detect_agent)"
@@ -903,7 +920,7 @@ case "${1:-}" in
       if [ -f "$_setup_workflow" ]; then
         # Ensure project is initialized (workflow engine requires .specify/)
         if [ ! -d .specify ]; then
-          if ! specify init --here --integration claude --script sh --force >/dev/null 2>&1; then
+          if ! harnesses --with-running init >/dev/null 2>&1; then
             echo "Failed to bootstrap .specify/ for setup workflow" >&2
             exit 1
           fi
@@ -921,6 +938,11 @@ case "${1:-}" in
         # The workflow engine keeps step messages in the run state; print the
         # extension changes and any failed step's error (FR-018, FR-019).
         sh "$_spex_root/scripts/spex-setup-report.sh" || true
+        # The workflow configures the status line only when Claude is the
+        # primary harness. It is a no-op when already configured.
+        if [ "$_rc" -eq 0 ] && harnesses list | grep -x claude >/dev/null; then
+          configure_statusline || true
+        fi
         exit "$_rc"
       fi
     fi

@@ -98,7 +98,9 @@ selection that leaves out `spex-worktrees`. Do not disable
 
 ## Defaults and overrides
 
-The harness is always `codex` unless the user passes `--integration`.
+The harness is always `codex` unless the user passes `--integration`. Other
+harnesses already installed in the project (for example Claude Code) are kept
+and refreshed next to it; show the `Harnesses: ...` line in your report.
 
 These defaults apply only to a `--refresh` or `--update` run on a project
 without `.specify/spex.json`:
@@ -132,8 +134,7 @@ except `spex-detach`, which is enabled only when named explicitly.
 
 Run this step only after the bootstrap succeeded, and only when the effective
 integration is `codex` (the default, `--integration codex`, or
-`--integration auto` when it resolved to Codex, which it does when run from
-Codex). Skip it when the bootstrap failed or the user passed another
+`--integration auto` when it resolved to Codex). Skip it when the bootstrap failed or the user passed another
 integration. There is no flag for it; the question is asked at most once per
 project.
 

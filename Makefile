@@ -1,4 +1,4 @@
-.PHONY: validate install uninstall reinstall check-upstream test-hook test-context-hook test-install test-install-remote test-setup-profile test-codex-plugin test-apply-extensions test-permissions test-detach test-workflow-setup test-generated-trees test-walkthrough test-statusline test-flow-state test-ship-state test-adapt test-codex-progress test-worktree test-preserve-templates release migrate sync-scripts sync-scripts-check help
+.PHONY: validate install uninstall reinstall check-upstream test-hook test-context-hook test-install test-install-remote test-setup-profile test-codex-plugin test-apply-extensions test-permissions test-detach test-workflow-setup test-generated-trees test-walkthrough test-statusline test-flow-state test-ship-state test-adapt test-codex-progress test-worktree test-preserve-templates test-multi-harness release migrate sync-scripts sync-scripts-check help
 
 MARKETPLACE := spex-plugin-development
 PLUGIN := spex@$(MARKETPLACE)
@@ -58,6 +58,9 @@ test-worktree:
 
 test-preserve-templates:
 	@tests/test_preserve_templates.sh
+
+test-multi-harness:
+	@tests/test_multi_harness.sh
 
 test-walkthrough:
 	@tests/test_runbook_status.sh
@@ -272,6 +275,7 @@ help:
 	@echo "  test-install        - Integration test: install from local marketplace"
 	@echo "  test-codex-plugin   - Test the bundled Codex plugin and \$$cc-spex-init bootstrap"
 	@echo "  test-apply-extensions - Test exact extension selection (spex-apply-extensions.sh)"
+	@echo "  test-multi-harness  - Test Codex and Claude Code side by side in one project"
 	@echo "  test-permissions    - Test Claude permission rule apply/migrate (spex-permissions.sh)"
 	@echo "  test-detach         - Test spex-detach (verify/ensure, config preserve, init refresh path)"
 	@echo "  test-install-remote - Integration test: install from GitHub marketplace"

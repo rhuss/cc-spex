@@ -121,13 +121,10 @@ steps:
         claude|codex|opencode) printf "%s" "$INPUT"; exit 0 ;;
         *) echo "ERROR: Unknown integration '$INPUT'. Use: auto, claude, codex, opencode" >&2; exit 1 ;;
       esac
-      DETECT_SCRIPT="${SPEX_SOURCE:-$SPECKIT_WORKFLOW_DIR}/scripts/hooks/shared/detect-agent.sh"
-      if [ -f "$DETECT_SCRIPT" ]; then
-        AGENT=$(sh "$DETECT_SCRIPT" "$(pwd)")
-        printf "%s" "${AGENT:-claude}"
-      else
-        printf "%s" "claude"
-      fi
+      # auto: the project's current default integration, else the running agent.
+      SOURCE="{{ steps.validate-source.output.stdout }}"
+      AGENT=$(sh "$SOURCE/scripts/spex-harnesses.sh" list | head -n 1)
+      printf "%s" "${AGENT:-claude}"
 
   # The extension selection and the security choice are resolved and
   # validated before anything is reinstalled, so an invalid input stops setup
@@ -233,11 +230,17 @@ steps:
       sh "$SOURCE/scripts/spex-preserve-templates.sh" || exit 1
       printf "ok"
 
+  # Refreshes every harness installed in the project, the selected one last so
+  # it becomes the default. Without an explicit integration input, the harness
+  # setup runs in is added as well (/spex:init in a Codex project).
+  # scripts/spex-setup-report.sh prints this step's stderr by its id.
   - id: init-project
     type: shell
     run: |
-      AGENT="{{ steps.detect-agent.output.stdout }}"
-      specify init --here --integration "$AGENT" --script sh --force
+      SOURCE="{{ steps.validate-source.output.stdout }}"
+      set -- --primary "{{ steps.detect-agent.output.stdout }}"
+      case "{{ inputs.integration }}" in ""|auto) set -- "$@" --with-running ;; esac
+      sh "$SOURCE/scripts/spex-harnesses.sh" "$@" init
 
   # Keep a copy of the registry as it was before reinstalling, so
   # apply-extensions reports only real changes (it removes the copy).
@@ -477,37 +480,14 @@ steps:
       echo "Saved requested setup to .specify/spex.json" >&2
       printf "ok"
 
+  # Installing the extensions rendered their skills with neutral markers and
+  # only for the default integration. Render them for every installed harness
+  # and replace the markers with each harness's own text.
   - id: adapt-commands
     type: shell
     run: |
-      SOURCE="${SPEX_SOURCE:-$SPECKIT_WORKFLOW_DIR}"
-      AGENT="{{ steps.detect-agent.output.stdout }}"
-      ADAPT_SCRIPT="$SOURCE/scripts/spex-adapt-commands.sh"
-      ADAPTERS_DIR="$SOURCE/scripts/adapters"
-      COMMANDS_DIR=".specify/extensions"
-      if [ ! -x "$ADAPT_SCRIPT" ]; then
-        echo "Adaptation script not found, skipping command adaptation" >&2
-        printf "skipped"
-        exit 0
-      fi
-      if [ ! -d "$ADAPTERS_DIR/$AGENT" ]; then
-        echo "No mapping table for $AGENT, commands remain neutral" >&2
-        printf "neutral"
-        exit 0
-      fi
-      "$ADAPT_SCRIPT" "$AGENT" "$COMMANDS_DIR" "$ADAPTERS_DIR" || exit $?
-      # Extension installation already emitted the agent's skills. Adapting
-      # only the source commands leaves those copies with neutral markers,
-      # including the missing Codex progress instructions.
-      case "$AGENT" in
-        codex) SKILLS_DIR=".agents/skills" ;;
-        claude) SKILLS_DIR=".claude/skills" ;;
-        opencode) SKILLS_DIR=".opencode/skills" ;;
-        *) SKILLS_DIR="" ;;
-      esac
-      if [ -n "$SKILLS_DIR" ] && [ -d "$SKILLS_DIR" ]; then
-        "$ADAPT_SCRIPT" "$AGENT" "$SKILLS_DIR" "$ADAPTERS_DIR" || exit $?
-      fi
+      SOURCE="{{ steps.validate-source.output.stdout }}"
+      sh "$SOURCE/scripts/spex-harnesses.sh" --primary "{{ steps.detect-agent.output.stdout }}" render || exit $?
       printf "adapted"
 
   - id: adapt-harness

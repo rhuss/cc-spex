@@ -32,13 +32,15 @@ assert_eq() {
 }
 
 assert_contains() {
-  if printf '%s' "$3" | grep -qF -- "$2"; then pass "$1"; else
+  # Not `grep -q`: it exits at the first match, printf then dies of SIGPIPE on
+  # a loaded machine, and pipefail turns the match into a miss.
+  if printf '%s' "$3" | grep -F -- "$2" >/dev/null; then pass "$1"; else
     fail "$1 (missing '$2' in:"; printf '%s\n' "$3" | sed 's/^/      /'; echo "    )"
   fi
 }
 
 assert_not_contains() {
-  if printf '%s' "$3" | grep -qF -- "$2"; then fail "$1 (unexpected '$2')"; else pass "$1"; fi
+  if printf '%s' "$3" | grep -F -- "$2" >/dev/null; then fail "$1 (unexpected '$2')"; else pass "$1"; fi
 }
 
 # --- Stubs ------------------------------------------------------------------

@@ -60,7 +60,7 @@ make_project() {
   TMPROOT=$(cd "$raw" && pwd -P) || exit 1
   [ -n "$TMPROOT" ] && [ -d "$TMPROOT" ] && [ "$TMPROOT" != "$(pwd -P)" ] || { echo "cannot create a temporary directory" >&2; exit 1; }
   PROJ="$TMPROOT/proj"
-  mkdir -p "$PROJ/.specify/extensions" "$TMPROOT/bin"
+  mkdir -p "$PROJ/.specify/extensions" "$TMPROOT/bin" "$TMPROOT/tmp"
   jq -n --argjson wt "$1" --argjson extra "${3:-"{}"}" '{schema_version: "1.0", extensions: (
     {"spex-worktrees": {enabled: $wt}, "spex": {enabled: true}} +
     ($extra | with_entries(.value = {enabled: .value})))}' \

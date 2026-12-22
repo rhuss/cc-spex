@@ -177,6 +177,10 @@ spex COMMANDS (helpers and configuration)
                                            Write(*) allow rules to bare tool names
                                 --update: upgrade specify CLI and refresh
                                           (includes the permission rule migration)
+                                Codex and Claude Code can share a project: every
+                                harness already installed is kept and refreshed, and
+                                the harness in .specify/spex.json stays the default
+                                ("Harnesses: codex (default), claude")
                                 --clear: reset status line state
                                 6.x: delegates to setup.yml workflow when specify >= 0.7.4
                                      Any harness: specify workflow run spex/setup.yml

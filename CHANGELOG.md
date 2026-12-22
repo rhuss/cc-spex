@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Repair the spex setup in a manually created worktree.** A worktree created outside spex (for example with plain `git worktree add`) silently lacks the gitignored setup: no spex hooks fire, the status line is missing, and specs resolve from the bundled templates instead of the project's. The context hook now warns on every prompt when the tracked `.specify/spex.json` declares extensions but `.specify/extensions.yml` is missing, and names the fix: `speckit-spex-worktrees manage repair` inside a linked worktree (or the direct script invocation `sh <plugin>/scripts/spex-worktree.sh repair` when the extension command is missing), `/spex:init` in a plain clone. The new `repair` action copies the setup from the main checkout; it never overwrites an existing local setup, never moves state files, never writes the prepared marker, and preserves the worktree's own `.specify/feature.json` ([#74](https://github.com/rhuss/cc-spex/issues/74)).
 
+### Fixed
+
+- **`/spex:init` keeps Codex working in a shared project.** `spex-init.sh` always set up Claude, so a `--refresh` or `--update` in a project declared for Codex removed all `speckit-spex-*` skills from `.agents/skills` and made `claude` the default integration. Init and refresh now honor `harness` in `.specify/spex.json`, keep and refresh every installed harness (Claude Code, Codex, OpenCode), and report them (`Harnesses: codex (default), claude`). `$cc-spex-init` had the same problem the other way round and now keeps the Claude Code skills. Running a refresh again repairs an affected project.
+
+- **`/spex:init --refresh` and `--update` fill in the harness placeholders.** Both skipped the adaptation step, so Claude skills such as `speckit-spex-ship` kept raw markers like `{harness:spawn-worker}`. The new `spex-harnesses.sh` renders and adapts the skills of each harness and is shared by the setup workflow, `spex-init.sh` and the init skill.
+
 ## [6.4.0] - 2026-12-16
 
 ### Changed

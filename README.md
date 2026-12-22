@@ -237,6 +237,14 @@ $cc-spex-init --extensions spex-gates,spex-teams       # asks only about securit
 
 A plain `$cc-spex-init` asks which extensions to enable and which security level to use, like `/spex:init` in Claude Code, whether or not the project already has `.specify/spex.json`. An `--extensions` or `--security` option answers its question (`interactive` means "ask"). `$cc-spex-init --refresh` (or `--update`) asks nothing and re-applies the stored selection and security from `.specify/spex.json`, or `recommended` and `safe` without one; it names the stored security level before it runs. In Codex, `--update` does not upgrade the `specify` CLI. For scripted or unattended runs (for example `codex exec`), pass `--refresh`, or both `--extensions` and `--security`, so no question is asked. `$cc-spex-init` always sets the declaration's `harness` to `codex`. The spex source is taken from `SPEX_SOURCE` when set, from `./spex` when you run it inside the cc-spex repository, and from the installed plugin otherwise. Start a new Codex session after init so the generated `$speckit-*` skills are discovered, then try `$speckit-spex-help`.
 
+#### Codex and Claude Code in the same project
+
+Both can be set up side by side. Codex skills live in `.agents/skills`, Claude Code skills in `.claude/skills`, and every init or refresh renders both, each with its own harness-specific text. The `harness` in `.specify/spex.json` stays the default: `/spex:init` (also with `--refresh` or `--update`) in a project declared for Codex adds Claude Code next to Codex, keeps Codex as the default, and prints `Harnesses: codex (default), claude`. `$cc-spex-init` keeps an existing Claude Code setup the same way, and makes Codex the default. To switch the default, run setup with `-i integration=claude` (or `codex`); to drop a harness, switch the default away from it and run `specify integration uninstall <name>`.
+
+If an older `/spex:init --refresh` removed the `$speckit-spex-*` skills from a Codex project, run `/spex:init --refresh` or `$cc-spex-init --refresh` again to restore them.
+
+#### Updating
+
 To update later, run `codex plugin marketplace upgrade cc-spex` and run `$cc-spex-init --refresh` in your projects (or a plain `$cc-spex-init` to choose again).
 
 #### Ship progress in Codex
@@ -758,6 +766,7 @@ make validate          # Validate plugin and marketplace schemas
 make test-codex-project  # Test Codex guidance, security profiles, and linked worktrees
 make test-codex-plugin   # Test the bundled Codex plugin and $cc-spex-init bootstrap
 make test-apply-extensions  # Test exact extension selection
+make test-multi-harness  # Test Codex and Claude Code side by side in one project
 make test-install      # Integration test: install from local marketplace
 make test-install-remote  # Integration test: install from GitHub marketplace
 make release           # Full release: validate, update marketplace.json, tag, push, bump to dev, reinstall
