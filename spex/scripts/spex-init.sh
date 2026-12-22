@@ -485,6 +485,10 @@ save_detach_config() {
 }
 
 # --- Install bundled extensions ---
+# Returns 1 when setup is refused, or when an extension cannot be installed or
+# rendered. In the second case the selection (or, without a declaration, the
+# earlier disabled state) is still applied first, so no extension stays enabled
+# by accident. Callers must stop then and never report READY.
 install_extensions() {
   local plugin_root
   plugin_root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -516,7 +520,7 @@ install_extensions() {
     if ! validation_error=$(python3 "$profile_tool" validate --root "$PWD" < .specify/spex.json 2>&1 >/dev/null); then
       echo "${validation_error:-ERROR: invalid .specify/spex.json}" >&2
       echo "Fix .specify/spex.json (or remove it) and run /spex:init again." >&2
-      exit 1
+      return 1
     fi
     use_declaration=true
   else
@@ -534,7 +538,7 @@ install_extensions() {
   if [ "$use_declaration" = true ]; then
     if ! selection=$(python3 "$profile_tool" resolve --root "$PWD" | jq -r '.extensions | join(",")'); then
       echo "ERROR: cannot read the extension selection from .specify/spex.json" >&2
-      exit 1
+      return 1
     fi
   elif ! printf '%s\n' "$prev_disabled" | grep -qxF "spex-worktrees"; then
     selection="spex-worktrees"
@@ -542,12 +546,15 @@ install_extensions() {
   if ! sh "$plugin_root/scripts/spex-ensure-git-extension.sh" "$selection"; then
     # The saved detach configuration is not needed: nothing was reinstalled.
     detach_config discard-unchanged
-    exit 1
+    return 1
   fi
 
   if [ "$use_declaration" = true ] && [ -f "$registry" ]; then
-    snapshot=$(mktemp "${TMPDIR:-/tmp}/spex-registry-before.XXXXXX")
-    cp "$registry" "$snapshot"
+    if ! snapshot=$(mktemp "${TMPDIR:-/tmp}/spex-registry-before.XXXXXX") || ! cp "$registry" "$snapshot"; then
+      [ -z "$snapshot" ] || rm -f "$snapshot"
+      echo "ERROR: cannot copy the extension registry; nothing was reinstalled" >&2
+      return 1
+    fi
   fi
 
   # spex-detach is opt-in. Remember whether it was enabled before reinstalling
@@ -555,7 +562,7 @@ install_extensions() {
   local detach_before
   detach_before=$(jq -r '.extensions["spex-detach"].enabled // "absent"' "$registry" 2>/dev/null || echo absent)
 
-  local installed=0 failed=0
+  local installed=0 failed="" rc=0
   for ext_id in "${install_order[@]}"; do
     local ext_path="$extensions_dir/$ext_id"
     [ -f "$ext_path/extension.yml" ] || continue
@@ -576,15 +583,15 @@ install_extensions() {
           specify extension disable spex-detach >/dev/null 2>&1 || true
         fi
         [ -z "$snapshot" ] || rm -f "$snapshot"
-        exit 1
+        return 1
       fi
     else
       echo "WARNING: Failed to install extension '$ext_id'" >&2
-      failed=$((failed + 1))
+      failed="$failed $ext_id"
     fi
   done
 
-  echo "  Extensions: $installed installed, $failed failed"
+  echo "  Extensions: $installed installed, $(printf '%s' "$failed" | wc -w | tr -d ' ') failed"
 
   # Keep spex-detach disabled unless it was enabled before: the declaration
   # path enables it below when the declaration names it, so an error before
@@ -600,30 +607,40 @@ install_extensions() {
   if [ "$use_declaration" = true ]; then
     # Drop spex-detach from a legacy declaration that listed it while leaving
     # it disabled (FR-023), then apply the declaration exactly.
-    if [ -n "$snapshot" ]; then
-      if ! python3 "$profile_tool" migrate-detach --root "$PWD" --before "$snapshot"; then
-        rm -f "$snapshot"
-        exit 1
-      fi
+    local declared="$selection" name apply_list="" migrated=true
+    if [ -n "$snapshot" ] &&
+       ! python3 "$profile_tool" migrate-detach --root "$PWD" --before "$snapshot"; then
+      migrated=false
+      rc=1
     fi
-    local declared apply_rc=0
     if ! declared=$(python3 "$profile_tool" resolve --root "$PWD" | jq -r '.extensions | join(",")'); then
-      rm -f "$snapshot"
       echo "ERROR: cannot read the extension selection from .specify/spex.json" >&2
-      exit 1
+      declared="$selection"
+      rc=1
     fi
+    # spex-apply-extensions.sh refuses a selection with a missing extension
+    # before it changes anything, so leave out what could not be installed.
+    for name in ${declared//,/ }; do
+      case " $failed " in
+        *" $name "*) [ "$name" = spex ] || continue ;;
+      esac
+      # Not migrated: never switch stealth mode on for a legacy entry
+      [ "$name" != spex-detach ] || [ "$migrated" = true ] || [ "$detach_before" = "true" ] || continue
+      apply_list="${apply_list:+$apply_list,}$name"
+    done
+    local apply_rc=0
     if [ -n "$snapshot" ]; then
-      sh "$apply_tool" --before "$snapshot" "$declared" || apply_rc=$?
+      sh "$apply_tool" --before "$snapshot" "$apply_list" || apply_rc=$?
     else
-      sh "$apply_tool" "$declared" || apply_rc=$?
+      sh "$apply_tool" "$apply_list" || apply_rc=$?
     fi
     # spex-apply-extensions.sh already wrote and verified the spex-detach
     # exclude entries when the selection enables it.
     SPEX_DETACH_ENSURED=1
-    rm -f "$snapshot"
+    [ -z "$snapshot" ] || rm -f "$snapshot"
     if [ "$apply_rc" -ne 0 ]; then
       echo "ERROR: could not apply the extension selection from .specify/spex.json ($declared)" >&2
-      exit 1
+      rc=1
     fi
   else
     # Restore the user's disabled extensions.
@@ -640,9 +657,37 @@ install_extensions() {
   # them, with neutral markers, only for the default one.
   if ! harnesses render; then
     echo "ERROR: could not render the extension skills" >&2
-    exit 1
+    rc=1
   fi
+
+  if [ -n "$failed" ]; then
+    echo "ERROR: could not install:$failed (see above). The other extensions are set up. Fix the cause and run /spex:init again." >&2
+    rc=1
+  fi
+  return "$rc"
 }
+
+# --- Undo a half-finished setup workflow ---
+# The workflow stops at the first extension that cannot be installed, before it
+# applies the selection. The extensions reinstalled until then are registered as
+# enabled. Disable every optional one that was disabled or not installed before,
+# according to the copy that the workflow made (step snapshot-before-install).
+restore_after_failed_setup() {
+  local before=".specify/extensions/.registry.before" registry=".specify/extensions/.registry" ext
+  local enabled='.extensions[$id] | . != null and .enabled != false'
+  [ -f "$before" ] || return 0
+  for ext in spex-gates spex-worktrees spex-deep-review spex-teams spex-collab spex-detach; do
+    jq -e --arg id "$ext" "$enabled" "$registry" >/dev/null 2>&1 || continue
+    ! jq -e --arg id "$ext" "$enabled" "$before" >/dev/null 2>&1 || continue
+    if specify extension disable "$ext" >/dev/null 2>&1; then
+      echo "Disabled again: $ext (setup did not finish)" >&2
+    else
+      echo "WARNING: could not disable extension '$ext' again" >&2
+    fi
+  done
+  rm -f "$before"
+}
+
 
 # --- Migrate legacy constitution symlink setup ---
 # Older versions stored the constitution at specs/constitution.md with a symlink
@@ -716,7 +761,7 @@ do_init() {
     # Before install_extensions: the stealth-mode verification it may run must
     # see spex's own exclude rules (including the re-include rules).
     configure_git_exclude
-    install_extensions
+    install_extensions || exit 1
     install_agent_adapter "$(detect_agent)"
     configure_statusline
     run_detach_ensure
@@ -741,7 +786,7 @@ do_init() {
     migrate_phase_marker
 
     configure_git_exclude
-    install_extensions
+    install_extensions || exit 1
     install_agent_adapter "$(detect_agent)"
     configure_statusline
     run_detach_ensure
@@ -788,7 +833,7 @@ do_refresh() {
   fi
 
   fix_constitution
-  install_extensions
+  install_extensions || exit 1
   run_detach_ensure
   install_agent_adapter "$(detect_agent)"
   migrate_permissions
@@ -819,7 +864,7 @@ do_update() {
     echo "ERROR: specify init failed"
     exit 1
   fi
-  install_extensions
+  install_extensions || exit 1
   run_detach_ensure
   install_agent_adapter "$(detect_agent)"
   migrate_permissions
@@ -895,6 +940,8 @@ case "${1:-}" in
         # SPEX_SOURCE is legacy defense-in-depth; the workflow engine now
         # sets SPECKIT_WORKFLOW_DIR automatically from the YAML file path.
         _spex_root="$(cd "$_script_dir/.." && pwd)"
+        # A copy left by an earlier failed run says nothing about this one.
+        rm -f .specify/extensions/.registry.before
         _rc=0
         # Without a declaration, run with the defaults instead of the
         # workflow's interactive prompts: the init skill asks the user in
@@ -905,6 +952,7 @@ case "${1:-}" in
         # The workflow engine keeps step messages in the run state; print the
         # extension changes and any failed step's error (FR-018, FR-019).
         sh "$_spex_root/scripts/spex-setup-report.sh" || true
+        [ "$_rc" -eq 0 ] || restore_after_failed_setup
         # The workflow configures the status line only when Claude is the
         # primary harness. It is a no-op when already configured.
         if [ "$_rc" -eq 0 ] && harnesses list | grep -x claude >/dev/null; then

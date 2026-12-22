@@ -504,6 +504,62 @@ cmp -s "$SRC/extensions/spex-detach/config-template.yml" "$refused_config" ||
   fail "after the refusal: the configuration that the user reset to the template was replaced"
 echo "PASS: a refusal in an existing project changes no extension, no declaration and no detach configuration"
 
+# --- Spec 063 FR-026: a failed extension on the default init path ------------
+#
+# spex-init.sh without flags runs this workflow, which stops at the extension
+# that cannot be installed (spex-teams, in the middle of the list). The ones
+# before it are reinstalled, and therefore enabled, by then.
+TEAMS_BIN="$SCRATCH/teams-fail-bin"
+mkdir -p "$TEAMS_BIN"
+{
+  echo '#!/usr/bin/env bash'
+  echo 'case "${1:-} ${2:-} ${3:-}" in'
+  echo '  "extension add "*/spex-teams) echo "spex-teams add failed in this test" >&2; exit 1 ;;'
+  echo '  "init "*) [ -z "${FAIL_INIT:-}" ] || { echo "init failed in this test" >&2; exit 1; } ;;'
+  echo 'esac'
+  echo "exec \"$REAL_SPECIFY\" \"\$@\""
+} > "$TEAMS_BIN/specify"
+chmod +x "$TEAMS_BIN/specify"
+# default_init <project>: sets INIT_RC and INIT_OUT
+default_init() {
+  INIT_RC=0
+  INIT_OUT="$(cd "$1" && env -u SPEX_SOURCE PATH="$TEAMS_BIN:$PATH" bash "$SRC/scripts/spex-init.sh" 2>&1)" || INIT_RC=$?
+}
+assert_init_failed() { # <description> <expected error>
+  [ "$INIT_RC" -ne 0 ] || fail "$1: spex-init.sh reported success"
+  printf '%s' "$INIT_OUT" | grep -qF "$2" || fail "$1: the error is not shown: $INIT_OUT"
+  if printf '%s' "$INIT_OUT" | grep -qE '^(READY|RESTART_REQUIRED)'; then
+    fail "$1: READY or RESTART_REQUIRED was printed: $INIT_OUT"
+  fi
+}
+
+halfway="$(new_project init-failure)"
+run_case "before the failure" "$halfway" -i integration=claude -i extensions=spex-gates,spex-collab -i security=safe
+default_init "$halfway"
+assert_init_failed "failed extension" "spex-teams add failed in this test"
+[ "$(enabled_optional "$halfway")" = "spex-gates,spex-collab" ] ||
+  fail "failed extension: enabled '$(enabled_optional "$halfway")' afterwards, expected the state from before"
+[ ! -e "$halfway/.specify/extensions/.registry.before" ] || fail "failed extension: registry snapshot left behind"
+echo "PASS: a failed extension on the default init path restores the earlier disabled state"
+
+# A copy from an earlier failed run must not be applied by a run that fails
+# before it makes its own.
+printf '{"extensions": {}}\n' > "$halfway/.specify/extensions/.registry.before"
+FAIL_INIT=1 default_init "$halfway"
+assert_init_failed "old snapshot" "init failed in this test"
+[ "$(enabled_optional "$halfway")" = "spex-gates,spex-collab" ] ||
+  fail "old snapshot: it was applied, enabled '$(enabled_optional "$halfway")'"
+[ ! -e "$halfway/.specify/extensions/.registry.before" ] || fail "old snapshot: still there"
+echo "PASS: a registry snapshot of an earlier failed run is never applied"
+
+first="$(new_project init-failure-first)"
+default_init "$first"
+assert_init_failed "failed first setup" "spex-teams add failed in this test"
+[ "$(enabled_optional "$first")" = "" ] ||
+  fail "failed first setup: '$(enabled_optional "$first")' stayed enabled"
+[ ! -e "$first/.specify/spex.json" ] || fail "failed first setup: a declaration was written"
+echo "PASS: a failed first setup leaves no optional extension enabled"
+
 # --- Spec 061: permission rules (FR-002, FR-004, FR-010) --------------------
 
 LEGACY_RULES_JQ='[.permissions.allow[] | select(. == "Bash(*)" or . == "Read(*)" or . == "Edit(*)" or . == "Write(*)")] | length == 0'

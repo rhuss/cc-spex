@@ -409,7 +409,71 @@ assert_eq "the next run succeeds" "3" "$RC"
 assert_eq "the template was not replaced by the old configuration" "same" \
   "$(cmp -s "$DETACH_TEMPLATE" "$DETACH_CONFIG" && echo same || echo different)"
 
-# T039
+# break_render: makes `spex-harnesses.sh render` fail in the copy of spex
+break_render() {
+  local dir="$TMPROOT/spex-copy/scripts"
+  mv "$dir/spex-harnesses.sh" "$dir/spex-harnesses-real.sh"
+  {
+    echo '#!/bin/sh'
+    echo 'case " $* " in *" render "*) echo "stub: rendering failed" >&2; exit 1 ;; esac'
+    echo 'exec sh "$(dirname "$0")/spex-harnesses-real.sh" "$@"'
+  } > "$dir/spex-harnesses.sh"
+}
+
+# failure_project [declaration]: gates and collab enabled, the rest disabled
+failure_project() {
+  make_project false yes '{"spex-gates": true, "spex-deep-review": false, "spex-teams": false, "spex-collab": true, "spex-detach": false}'
+  printf '#!/bin/sh\nexit 0\n' > "$TMPROOT/bin/uv"; chmod +x "$TMPROOT/bin/uv"
+  [ -z "${1:-}" ] || write_declaration "$1"
+}
+enabled_list() {
+  jq -r '[.extensions | to_entries[] | select(.value.enabled and .key != "git") | .key] | sort | join(",")' "$PROJ/.specify/extensions/.registry"
+}
+
+for path in refresh update fast slow first; do
+  echo "Test: [$path] an extension outside the selection cannot be installed"
+  failure_project "spex,spex-gates"
+  echo spex-deep-review > "$TMPROOT/fail-add"
+  run_path "$path"
+  assert_not_ready "$path"
+  assert_contains "$path: the error names the extension" "ERROR: could not install: spex-deep-review" "$OUT"
+  assert_contains "$path: the output of the failed command is shown" "stub: cannot install spex-deep-review" "$OUT"
+  assert_eq "$path: exactly the selection is enabled" "spex,spex-gates" "$(enabled_list)"
+  assert_eq "$path: no files left in TMPDIR" "" "$(ls -A "$TMPROOT/tmp")"
+
+  echo "Test: [$path] a selected extension cannot be installed"
+  failure_project "spex,spex-gates,spex-worktrees,spex-collab"
+  echo spex-worktrees > "$TMPROOT/fail-add"
+  run_path "$path"
+  assert_not_ready "$path"
+  assert_eq "$path: the rest of the selection is applied" "spex,spex-collab,spex-gates" "$(enabled_list)"
+
+  echo "Test: [$path] without a declaration, the disabled extensions stay disabled"
+  failure_project
+  echo spex-teams > "$TMPROOT/fail-add"
+  run_path "$path"
+  assert_not_ready "$path"
+  assert_eq "$path: the earlier state is back" "spex,spex-collab,spex-gates" \
+    "$(enabled_list | tr ',' '\n' | grep -vxF spex-worktrees | paste -sd, -)"
+  assert_eq "$path: spex-worktrees stays disabled" "false" "$(registry_enabled spex-worktrees)"
+done
+
+for path in fast slow first; do
+  echo "Test: [$path] the extension skills cannot be rendered"
+  failure_project "spex,spex-gates"
+  BREAK_RENDER=yes run_path "$path"
+  assert_not_ready "$path"
+  assert_contains "$path: the error is shown" "ERROR: could not render the extension skills" "$OUT"
+  assert_contains "$path: with its cause" "stub: rendering failed" "$OUT"
+  assert_eq "$path: exactly the selection is enabled" "spex,spex-gates" "$(enabled_list)"
+done
+
+echo "Test: the core extension cannot be installed"
+failure_project "spex"
+echo spex > "$TMPROOT/fail-add"
+run_path refresh
+assert_not_ready "core"
+assert_eq "no optional extension stays enabled" "" "$(enabled_list | tr ',' '\n' | grep -vxF spex || true)"
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"
