@@ -239,7 +239,7 @@ A maintainer runs all suites with one command, edits help text once, and sees th
 - The commit reminder stays a reminder. It never blocks a commit.
 - Items of group 7 are committed last and separately, so each can be reverted on its own.
 - Scripts are edited in `spex/scripts/` and copied to the extensions with the existing sync command.
-- Local `main` and `origin/main` have diverged: PR #60 is merged only on `origin/main`. Bringing them together is not part of this feature. PR #60 also changes the review-code, deep-review and submit commands, the `Makefile` and the CHANGELOG, so a later merge needs care there.
+- Local `main` and `origin/main` had diverged when this feature started: PR #60 was merged only on `origin/main`. On 2026-12-23, `origin/main` was merged into this branch. PR #60 also changes the review-code, deep-review and submit commands, the `Makefile` and the CHANGELOG, so a later merge needs care there.
 - Development constraints for this run: at most one full test suite at a time, and never run `tests/test_marketplace_install.sh`, `make test-install` or `make release`.
 
 ## Out of Scope
@@ -248,6 +248,6 @@ A maintainer runs all suites with one command, edits help text once, and sees th
 - `permission-presets-in-script`, `settings-write-concurrency`, `settings-check-then-act`: PR #66 rewrites that script.
 - `single-selection-orchestrator`: collides with PRs #66 and #76.
 - `upstream-hook-priority-order`: waits for spec-kit.
-- Running more suites in GitHub CI. Today it runs only `make test-generated-trees`. The other suites have not been run on Linux, and that cannot be checked without pushing.
+- Running more suites in GitHub CI. Today it runs only `make test-generated-trees` and, since the merge of PR #60, `make test-config-booleans`. The other suites have not been run on Linux, and that cannot be checked without pushing.
 - The way the OpenCode plugin finds its gate scripts. It looks for a `plugin_root` setting that nothing writes, then for `./spex` or `../spex` in the project. It therefore finds nothing in a normal project, and runs the repository's own scripts in a repository with a `spex/` directory. This is a new finding and goes to the inbox.
 - The 7 inbox entries that are feature ideas.

@@ -26,7 +26,7 @@ def yq_read(key, config_file):
     if not os.path.isfile(config_file):
         return None
     if shutil.which("yq") is None:
-        print("WARNING: yq not found; ignoring {} (using defaults)".format(config_file), file=sys.stderr)
+        print("spex: yq not found; {} ignored, using defaults (install: brew install yq | winget install MikeFarah.yq | https://github.com/mikefarah/yq)".format(config_file), file=sys.stderr)
         return None
     # Read the plain key: `// empty` is jq-only (mikefarah yq rejects it), and
     # `// <default>` would turn an explicit false into the default. Both yq

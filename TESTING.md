@@ -17,6 +17,8 @@ tests/test_workflow_setup.sh selection detach  # run two of them
 
 The command prints one line per suite, the output of each failed suite, and the names of the failed ones at the end. It fails when any suite fails. New files that match `tests/test_*.sh` or `tests/test_*.py` are included automatically.
 
+Ship and deep review look for a `test` target in the `Makefile` and therefore run `make test` when you use spex on this repository: ship after every task, deep review after every fix round (with a limit of 300 seconds, which the full run exceeds). To avoid that, set `implement.test_between_tasks: false` in `.specify/extensions/spex/spex-config.yml`, and `test_command` in `.specify/extensions/spex-deep-review/deep-review-config.yml` to the suites you need, for example `tests/run-suites.sh test_verify_record`.
+
 `tests/test_marketplace_install.sh` is never part of it, because it uninstalls the cc-spex plugin that you use. `make test-install` runs it.
 
 ## Prerequisites

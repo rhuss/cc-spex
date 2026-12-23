@@ -81,9 +81,9 @@ _Review-related ideas (goal-alignment-skip-behavior, spec-completeness, platform
 - **Source**: deep-review
 - **Date**: 2026-10-26
 - **Reference**: 058-codex-ship-progress
-- **Summary**: Run the suites in GitHub CI. `make test` runs them locally and before a release (spec 063), but CI runs only `make test-generated-trees`.
+- **Summary**: Run the suites in GitHub CI. `make test` runs them locally and before a release (spec 063), but CI runs only `make test-generated-trees` and `make test-config-booleans`.
 
-> The other suites have not been run on Linux yet, so expect some fixes.
+> CI runs on Linux. The other suites have not been run there yet, so expect some fixes.
 
 ### permission-presets-in-script
 
