@@ -60,3 +60,5 @@ The review of the finished branch changed more code. The commits belong to these
 | 518044c, a96b976 | shared-frontmatter-parser, preserve-path-containment-guard, fixture-start-record-atomicity |
 
 Details are in REVIEW-CODE.md and review-findings.md.
+
+2026-12-23 at aa671b6, after the merge of origin/main (PR #60): 34 suites passed, 0 failed. The additional suite is `test_config_booleans`.

@@ -120,4 +120,6 @@ These are raw counts per reviewer. The severity table is after deduplication. De
 
 **Post-fix spec coverage:** 35/35 requirements verified.
 
-**Tests after the fixes:** all 33 suites passed, one at a time, spread over the fix rounds (table in review-findings.md). After the review, `make test JOBS=1` ran as a whole on 71357ee, the last commit with code: 33 suites passed, 0 failed. `make sync-scripts-check` passed.
+**Tests after the fixes:** all 33 suites passed, one at a time, spread over the fix rounds (table in review-findings.md). After the review, `make test JOBS=1` ran as a whole on 71357ee, the last commit with code before the merge: 33 suites passed, 0 failed.
+
+**Merge of origin/main (PR #60), 2026-12-23:** `make test JOBS=1` on the merge commit aa671b6: 34 suites passed, 0 failed (`test_config_booleans` is new). A separate review of the merge found nothing lost or duplicated and no requirement contradicted. Its points about wording are fixed, the rest is in brainstorm/idea-inbox.md. `make sync-scripts-check` passed.

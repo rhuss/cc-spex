@@ -201,3 +201,30 @@ _Review-related ideas (goal-alignment-skip-behavior, spec-completeness, platform
 - **Summary**: The Codex and OpenCode adapters give the whole `verify-gate.sh` 5 seconds and allow the commit silently after that. The Claude Code hook limits only the record check and reminds on a timeout.
 
 > In a large repository the harnesses give different answers. Put the limit into `verify-gate.sh`, treat a timeout as not verified, and print fingerprint and version in one call to save a Python start.
+
+### codex-review-block-lost-in-adaptation
+
+- **Source**: merge review
+- **Date**: 2026-12-23
+- **Reference**: 063-idea-inbox-hardening, PR #60
+- **Summary**: In Claude Code and OpenCode, the adapter replaces the two Codex blocks of the deep-review command (detection and review) with one sentence, so the script that checks `codex: false` and the `--no-codex` flag does not reach these users.
+
+> The token `codex-review-tool` in the Claude and OpenCode command maps is older than PR #60. What remains is the instruction to skip Codex when the setting is `false`. Let a token keep the content of its block, and test the adapted command, because `test_config_booleans.sh` reads only the neutral source.
+
+### refresh-resets-extension-config
+
+- **Source**: merge review
+- **Date**: 2026-12-23
+- **Reference**: 063-idea-inbox-hardening, PR #60
+- **Summary**: `/spex:init --refresh` reinstalls every extension and resets `spex-config.yml` and `deep-review-config.yml`. Only the spex-detach configuration is saved and restored.
+
+> A user who sets `copilot: false` loses the setting with the next refresh. Extend `spex-detach-config.sh` to all extension config files, or restore them from the backup that `specify extension remove` leaves in `.specify/extensions/.backup/`.
+
+### ship-forwards-only-opt-outs
+
+- **Source**: merge review
+- **Date**: 2026-12-23
+- **Reference**: PR #60
+- **Summary**: Ship accepts `--external`, `--coderabbit`, `--copilot` and `--codex`, but stage 7 forwards only the `--no-*` flags, so `ship --copilot` has no effect when the config says `copilot: false`.
+
+> Forward all external tool flags in their original order, like review-code does since PR #60.

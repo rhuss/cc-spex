@@ -22,7 +22,7 @@ Earlier deep reviews left 33 small findings in `brainstorm/idea-inbox.md`. 26 of
 - Q: What does the status line show when a progress value is invalid? → A: Nothing for that segment. All other parts, a chained earlier status line included, behave as they do today for a missing value.
 - Q: Which commands count as a leading `cd`? → A: Only a command that starts with `cd <literal dir> &&` and contains no other `cd`. Further commands may stand between it and `git commit`, for example `cd <dir> && git add -A && git commit`.
 - Q: What happens to help text that differs between the two help files? → A: `spex/docs/help.md` is the source. A line that exists only in the other copy moves over only when it matches the current behavior.
-- Q: Should the branch take in the commits that are on `origin/main` but not on local `main` (PR #60)? → A: No. The branch starts from local `main` as agreed. Edits in the files that PR #60 also changes stay small, and the report names the expected conflicts.
+- Q: Should the branch take in the commits that are on `origin/main` but not on local `main` (PR #60)? → A: No. The branch starts from local `main` as agreed. Edits in the files that PR #60 also changes stay small, and the report names the expected conflicts. (Changed on 2026-12-23: Roland asked for the merge, and `origin/main` with PR #60 is now part of the branch.)
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -239,7 +239,7 @@ A maintainer runs all suites with one command, edits help text once, and sees th
 - The commit reminder stays a reminder. It never blocks a commit.
 - Items of group 7 are committed last and separately, so each can be reverted on its own.
 - Scripts are edited in `spex/scripts/` and copied to the extensions with the existing sync command.
-- Local `main` and `origin/main` had diverged when this feature started: PR #60 was merged only on `origin/main`. On 2026-12-23, `origin/main` was merged into this branch. PR #60 also changes the review-code, deep-review and submit commands, the `Makefile` and the CHANGELOG, so a later merge needs care there.
+- Local `main` and `origin/main` had diverged when this feature started: PR #60 was merged only on `origin/main`. On 2026-12-23, `origin/main` was merged into this branch.
 - Development constraints for this run: at most one full test suite at a time, and never run `tests/test_marketplace_install.sh`, `make test-install` or `make release`.
 
 ## Out of Scope
