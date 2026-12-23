@@ -24,4 +24,4 @@
 ## Phase 4: Documentation
 
 - [X] T009 Update README.md, `spex/docs/help.md`, CHANGELOG.md, brainstorm 46, the overview and the idea inbox (FR-018)
-- [ ] T010 Run `make test-fast`, then `make test` once (SC-004, FR-017)
+- [X] T010 Run `make test-fast`, then `make test` once (SC-004, FR-017)
