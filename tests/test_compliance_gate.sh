@@ -178,8 +178,9 @@ result <<'RESULT'
 RESULT
 expect "headings, lists and bold" 0 "COMPLIANCE_PASS total=3 implemented=3"
 good_result
-edit 's/$/\r/'
-sed 's/$/\r/' specs/x/spec.md > "$WORK/crlf" && cp "$WORK/crlf" specs/x/spec.md
+for file in specs/x/COMPLIANCE.md specs/x/spec.md; do
+  awk '{ printf "%s\r\n", $0 }' "$file" > "$WORK/crlf" && cp "$WORK/crlf" "$file"
+done
 expect "Windows line endings" 0 "COMPLIANCE_PASS total=3 implemented=3"
 default_spec
 good_result
@@ -217,6 +218,36 @@ expect "only live requirements need a row" 0 "COMPLIANCE_PASS total=6 implemente
 expect "a superseded requirement cannot be missing" 0 "COMPLIANCE_PASS total=6 implemented=6"
 edit 's/MISSING/PARTIAL/'
 expect "but an unknown status fails there too" 1 "COMPLIANCE_FAIL missing=0 invalid=1 unmapped=0"
+while IFS= read -r line; do
+  printf -- '- **FR-001**: a\n%s\n- **FR-900**: last\n' "$line" | spec
+  rows FR-001 FR-900 | result
+  expect "not dropped: $line" 1 "COMPLIANCE_FAIL missing=0 invalid=0 unmapped=1"
+done <<'LINES'
+- **FR-002 [US1]**: b
+- **FR-AUTH-001**: b
+- **FR-003A**: b
+- **FR-1.2**: b
+- [ ] **FR-005**: b
+- **FR-006 Title**: b
+- **FR-007.** b
+- __FR-008__: b
+FR-009: b
+| FR-010 | b |
+LINES
+while IFS= read -r line; do
+  printf -- '- **FR-001**: a\n%s\n- **FR-900**: last\n' "$line" | spec
+  rows FR-001 | result
+  expect "hides nothing: $line" 1 "COMPLIANCE_FAIL missing=0 invalid=0 unmapped=1"
+done <<'LINES'
+```foo``` is inline code
+Text with `<!--` in code
+<!-- a whole comment -->
+LINES
+printf -- '- **FR-001**: a <!-- note\n- **FR-100**: old\n-->\n- **FR-002**: b **RETIRED** (2026-12-01)\n- **FR-003**: c\n\n  More. **SUPERSEDED by FR-004**\n- **FR-004**: d\n' | spec
+rows FR-001 FR-004 | result
+expect "late comments and markers" 0 "COMPLIANCE_PASS total=2 implemented=2"
+{ rows FR-001; echo '<!--'; rows FR-004; echo '-->'; } | result
+expect "a row in a comment does not count" 1 "COMPLIANCE_FAIL missing=0 invalid=0 unmapped=1"
 unfound=""
 for file in "$REPO_ROOT"/specs/*/spec.md; do
   mkdir -p "$WORK/all"
@@ -252,6 +283,8 @@ assert_has "it warns" "$ERR" "WARNING"
 SPEX_COMPLIANCE_STRICT=1 expect "strict" 1 "COMPLIANCE_STRICT_FAIL"
 edit '2s/IMPLEMENTED/MISSING/; 4s/IMPLEMENTED/PARTIAL/'
 expect "the statuses still count" 1 "COMPLIANCE_FAIL missing=1 invalid=1 unmapped=0"
+printf 'FR-001: x\n  Status: IMPLEMENTED\nFR-002: x\n' | result
+expect "a row with an ID needs a status" 1 "COMPLIANCE_FAIL missing=0 invalid=1 unmapped=0"
 echo "nothing" | result
 expect "no status at all is no result" 0 "COMPLIANCE_SKIP"
 
@@ -276,6 +309,27 @@ assert_eq "a failure of another feature: exit 1" 1 "$RC"
 assert_eq "it keeps the record" yes "$(recorded)"
 gate specs/x
 assert_eq "a failure removes the record" no "$(recorded)"
+make_record() { # a recorded pass for specs/x
+  good_result
+  sh "$RECORD" begin >/dev/null
+  touch specs/x/COMPLIANCE.md
+  gate --record specs/x
+  [ "$(recorded)" = yes ] || fail "setup: no record"
+}
+make_record
+rm -f specs/x/COMPLIANCE.md
+gate specs/x
+assert_eq "no result removes the record" no "$(recorded)"
+make_record
+rm -f specs/x/COMPLIANCE.md
+SPEX_COMPLIANCE_STRICT=1 gate specs/x
+assert_eq "so does a strict failure" no "$(recorded)"
+make_record
+edit '4s/IMPLEMENTED/MISSING/'
+echo 'echo other' > src/app.sh
+gate specs/x
+git checkout -q src/app.sh
+assert_eq "a failure on other code removes it too" no "$(recorded)"
 
 echo "=== Failure mode: a record without a verdict ==="
 gate --record specs/x
@@ -307,6 +361,17 @@ gate --record specs/x
 assert_eq "code changed: exit 3" 3 "$RC"
 assert_has "code changed: says why" "$OUT" "reason=code-changed"
 assert_eq "code changed: no record" no "$(recorded)"
+gate --record specs/x
+assert_eq "a second try: exit 3" 3 "$RC"
+assert_has "a second try: says why" "$OUT" "reason=no-start"
+assert_eq "a second try: no record" no "$(recorded)"
+sh "$RECORD" begin >/dev/null
+sed '2s/.*/0/' "$(git rev-parse --git-path spex-verify-start)" > "$WORK/start"
+cp "$WORK/start" "$(git rev-parse --git-path spex-verify-start)"
+touch specs/x/COMPLIANCE.md
+gate --record specs/x
+assert_eq "spex updated: exit 3" 3 "$RC"
+assert_has "spex updated: says why" "$OUT" "reason=fingerprint-version"
 mkdir "$WORK/alone"
 cp "$GATE" "$WORK/alone/"
 RC=0

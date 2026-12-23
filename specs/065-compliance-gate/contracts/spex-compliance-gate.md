@@ -17,6 +17,7 @@ FR-001: Short text of the requirement
 ```
 
 - A row starts with the ID at the start of a line, followed by a colon. A list marker, heading marks and bold are allowed around it.
+- Evidence stays on one line. HTML comments are ignored.
 - The status is `IMPLEMENTED` or `MISSING`, with nothing after it.
 - For a spec without numbered requirements, any text can take the place of the ID.
 
@@ -36,7 +37,7 @@ FR-001: Short text of the requirement
 | 0 | pass, or nothing to check |
 | 1 | fail |
 | 2 | usage error, or no `spec.md` |
-| 3 | the result passes, but the code changed during the verification; not recorded |
+| 3 | the result passes, but the code changed during the verification or its start is unknown; not recorded |
 | 4 | the result passes, but the record could not be written |
 
 ## Environment

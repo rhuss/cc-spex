@@ -114,7 +114,7 @@ fi
 
 ## Phase 1: Verification
 
-Invoke `/speckit-spex-gates-verify --embedded` (the full verification gate). The `--embedded` flag keeps `.specify/.spex-state` in place (submit's later watch phase still needs it) and suppresses verify's completion banner; submit owns state cleanup. Submit always runs verification (it does not skip on a recorded pass); a passing run records the pass for the current code state, so a later `/speckit-spex-finish` on unchanged code does not verify again. This runs:
+Invoke `/speckit-spex-gates-verify --embedded` (the full verification gate). The `--embedded` flag keeps `.specify/.spex-state` in place (submit's later watch phase still needs it) and suppresses verify's completion banner; submit owns state cleanup. Submit always runs verification (it does not skip on a recorded pass); a passing run records the pass for the current code state, so a later `/speckit-spex-finish` on unchanged code does not verify again. When the result block has a `warning:` (for example because there was no compliance result to check), nothing was recorded: show the warning. This runs:
 1. Full test suite
 2. Code hygiene review
 3. Spec compliance validation (100% required)

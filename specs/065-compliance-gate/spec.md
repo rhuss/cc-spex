@@ -100,8 +100,8 @@ A developer works on a feature without a result file, or with a spec that has no
 - **FR-008**: Without a result to check, the gate MUST print a warning and pass. With `SPEX_COMPLIANCE_STRICT=1` it MUST fail.
 - **FR-009**: For a spec without numbered requirements, the gate MUST print a warning and check only the statuses. With `SPEX_COMPLIANCE_STRICT=1` it MUST fail.
 - **FR-010**: A passing result that is older than the start of the current verification MUST count as no result.
-- **FR-011**: On a pass, and only when asked to record, the gate MUST write the verification record. It MUST NOT write it on a failure or without a result.
-- **FR-012**: When the gate fails, it MUST remove an existing record that marks the same feature as verified for the current code.
+- **FR-011**: On a pass, and only when asked to record, the gate MUST write the verification record. It MUST NOT write it on a failure, without a result, or when the start of the verification is unknown.
+- **FR-012**: When the gate fails or has no result to check, it MUST remove an existing record of the same feature, for whichever code state.
 - **FR-013**: Every command that marks a feature as verified MUST do so through the gate. No command text may write the record in another way.
 - **FR-014**: The output and exit codes MUST follow `spex-closeout-gate.sh`: one line with the verdict on standard output, explanations on standard error, 0 for pass, 1 for fail, 2 for a usage error. A pass that could not be recorded MUST have its own exit codes, so that verify can tell it from a failed result.
 - **FR-015**: Each failure MUST name the requirement or the line that caused it.

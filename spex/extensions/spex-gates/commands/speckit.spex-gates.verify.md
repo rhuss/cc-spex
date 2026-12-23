@@ -160,7 +160,7 @@ RECORD=".specify/extensions/spex-gates/scripts/spex-verify-record.sh"
 sh "$RECORD" begin
 ```
 
-If `begin` fails, continue; step 7 then records without the comparison and adds a warning.
+If `begin` fails, continue; step 7 then reports that the pass could not be recorded.
 
 If any step below edits code (for example a test or hygiene fix), the gates already run no longer cover the new code: after the fix, restart from step 0 (run `begin` again). Step 7 refuses to record a pass when the code no longer matches the stored start state.
 
@@ -275,7 +275,7 @@ A feature that went through `speckit-spex-evolve` records accepted changes with 
 
 - **FR-022**: An item marked `SUPERSEDED by <ID>`, the ID-less `**SUPERSEDED**`, or `RETIRED` is no longer intent. It MUST NOT be counted as `MISSING` and MUST NOT fail the gate. Assess its live replacement instead.
 - **FR-023**: Do NOT raise a drift or compliance finding whose only evidence is the wording of a completed task (`- [x]`/`- [X]`) in `tasks.md`. A completed task's old wording differing from the current spec is not a gap.
-- **FR-024**: Still mark every **live** spec item the code does not satisfy as `MISSING`. Excluding superseded/retired items MUST NOT suppress genuine gaps against current intent.
+- **FR-024**: Still mark every **live** requirement the code does not satisfy as `MISSING`. Excluding superseded/retired items MUST NOT suppress genuine gaps against current intent.
 
 **Check each LIVE requirement and write the result to `$FEATURE_DIR/COMPLIANCE.md`:**
 
@@ -286,7 +286,7 @@ For each live numbered requirement in the spec (`FR-` and `NFR-` IDs), determine
 
 There is NO "PARTIAL" status. There is NO "COMPLIANT (with documented gap)" status. There is NO "IMPLEMENTED (known limitation)" status. If the code doesn't fully do what the spec says MUST happen, the status is MISSING.
 
-Write the file anew in every run, also when one exists from an earlier run. Use exactly this format, with one row per requirement and nothing after the status. Explanations belong in `Evidence:`:
+Write the file anew in every run, also when one exists from an earlier run. Use exactly this format, with one row per requirement and nothing after the status. Explanations belong in `Evidence:`, on one line without lists or code blocks, because a line that starts with an ID or `Status:` counts as a row or a status:
 
 ```markdown
 # Compliance
@@ -465,11 +465,11 @@ OR
   echo "GATE_EXIT=$?"
   ```
   The recorded feature is exactly the `FEATURE_DIR` that was verified. Never write the record in another way.
-  - `GATE_EXIT=0` with `VERIFY_RECORDED`: the pass is recorded. If `begin` had failed at the start, add `warning: pass recorded without a start-state check` to the result block.
+  - `GATE_EXIT=0` with `VERIFY_RECORDED`: the pass is recorded.
   - `GATE_EXIT=0` with `COMPLIANCE_SKIP`: there was no result to check. Report PASS and add `warning: pass not recorded: no compliance result to check` to the result block.
   - `GATE_EXIT=1`: the result does not pass. The run is not verified: report `FAIL` with `spec compliance` as the failing gate.
-  - `GATE_EXIT=3`: code changed while the gates ran, or spex was updated meanwhile (the output has `reason=fingerprint-version`), so nothing was recorded and the run is not verified (do not report PASS). Restart **once** from the start of The Process: run `begin` again (the failed recording removed the start state), then step 0. If the gate exits 3 again on the restarted run, stop and report `ERROR` with `error: code changed during verification` and the output of `git status --short` (outside `specs/` and `brainstorm/`); a test suite that writes untracked artifacts (coverage, reports, snapshots) causes this, and the fix is to add those artifacts to `.gitignore`.
-  - `GATE_EXIT=4` (no git repository, missing `jq` or Python, unwritable git directory): the gates passed but the pass could not be recorded. Report PASS and add `warning: pass not recorded: <first stderr line>` to the result block, so the caller knows finish and the pre-commit reminder will not see it.
+  - `GATE_EXIT=3`: code changed while the gates ran, spex was updated meanwhile (the output has `reason=fingerprint-version`), or `begin` did not run (`reason=no-start`), so nothing was recorded and the run is not verified (do not report PASS). Restart **once** from the start of The Process: run `begin` again (the failed recording removed the start state), then step 0. If the gate exits 3 again on the restarted run, stop and report `ERROR` with `error: code changed during verification` and the output of `git status --short` (outside `specs/` and `brainstorm/`); a test suite that writes untracked artifacts (coverage, reports, snapshots) causes this, and the fix is to add those artifacts to `.gitignore`.
+  - `GATE_EXIT=4` (no git repository, missing `jq` or Python, unwritable git directory): the gates passed but the pass could not be recorded. Report PASS and add `warning: pass not recorded: <last stderr line>` to the result block, so the caller knows finish and the pre-commit reminder will not see it.
   - Any other exit code: the compliance could not be checked. Report `ERROR` with the message.
 
 **If ANY false:**
@@ -487,7 +487,7 @@ VERIFY_RESULT:
   feature: <FEATURE_DIR>
   failed_gates:
     - <gate>: <one-line reason>
-  warning: <only when the pass was not recorded, or recorded without a start-state check>
+  warning: <only when the pass was not recorded>
 ```
 
 Gate names: `closeout`, `tests`, `code hygiene`, `spec compliance`, `spec drift`, `success criteria`. List only failing gates (empty on PASS). Use `ERROR` with a one-line `error:` field when the run could not complete.

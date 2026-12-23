@@ -22,8 +22,8 @@
 #   0   Pass, or no result to check (never recorded)
 #   1   Fail
 #   2   Usage error, or no spec.md
-#   3   The result passes, but the code changed during the verification, or spex
-#       was updated (not recorded)
+#   3   The result passes, but the code changed during the verification, spex was
+#       updated, or no verification was started (not recorded)
 #   4   The result passes, but the record could not be written
 #
 # Output (stdout; explanations go to stderr):
@@ -34,8 +34,9 @@
 #   COMPLIANCE_SKIP         No result to check
 #   COMPLIANCE_STRICT_FAIL  No result or no numbered requirements in strict mode
 #
-# A failure removes a record that marks this feature as verified: a change of
-# the spec does not change the code fingerprint, so the record would stay valid.
+# Without a pass, a record that marks this feature as verified is removed: a
+# change of the spec does not change the code fingerprint, so the record would
+# stay valid.
 
 usage() {
   echo "Usage: spex-compliance-gate.sh [--record] <spec-dir>" >&2
@@ -72,13 +73,19 @@ if [ ! -r "$SPEC" ]; then
   exit 2
 fi
 
+# Remove the record, unless it belongs to another feature. The state of the code
+# does not matter: an old record would count again after a return to that code.
+revoke() {
+  record_file=$(sh "$RECORD" path 2>/dev/null) || return 0
+  [ -f "$record_file" ] || return 0
+  recorded=$(sed -n 's/^ *"feature": "\(.*\)",*$/\1/p' "$record_file" 2>/dev/null)
+  feature=$(cd "$SPEC_DIR" && git rev-parse --show-prefix 2>/dev/null)
+  if [ -n "$recorded" ] && [ "$recorded" != "${feature%/}" ]; then return 0; fi
+  rm -f "$record_file" && echo "The recorded verification of this feature was removed." >&2
+}
+
 fail() { # <line for stdout>
-  # Look for the file first: check computes a fingerprint, which takes time
-  record_file=$(sh "$RECORD" path 2>/dev/null) || record_file=""
-  if [ -n "$record_file" ] && [ -f "$record_file" ] &&
-    sh "$RECORD" check --feature "$SPEC_DIR" >/dev/null 2>&1; then
-    rm -f "$record_file" && echo "The recorded verification of this feature was removed." >&2
-  fi
+  revoke
   echo "$1"
   exit 1
 }
@@ -89,6 +96,7 @@ no_result() { # <reason>
     fail "COMPLIANCE_STRICT_FAIL"
   fi
   echo "WARNING: $1. Compliance was not checked and no verification is recorded." >&2
+  revoke
   echo "COMPLIANCE_SKIP"
   exit 0
 }
@@ -105,18 +113,34 @@ REPORT=$(LC_ALL=C awk '
   function plain(s) {
     sub(/^[ \t]+/, "", s)
     sub(/^([-*+]|[0-9]+[.)]|#+)[ \t]+/, "", s)
+    sub(/^\[[ xX]\][ \t]+/, "", s)
     return s
   }
   # The ID when a requirement or a row starts on this line, else "". Without
-  # bold, only a colon makes the difference to a sentence that starts with an ID.
-  function id_of(s,    id, rest, bold) {
+  # bold, only a colon (or a table cell in the spec) makes the difference to a
+  # sentence that starts with an ID.
+  function id_of(s,    id, rest, bold, cell) {
     s = plain(s)
-    bold = sub(/^\*\*/, "", s)
-    if (!match(s, /^(N?FR|SC)-[A-Z]*[0-9]+[a-z]*/)) return ""
+    cell = (part == 1 && sub(/^\|[ \t]*/, "", s))
+    bold = sub(/^(\*\*|__)/, "", s)
+    if (!match(s, /^(N?FR|SC)-[A-Za-z0-9]+([-.][A-Za-z0-9]+)*/)) return ""
     id = substr(s, 1, RLENGTH)
     rest = substr(s, RLENGTH + 1)
-    if (rest ~ /^:/ || (bold && rest ~ /^(\*\*|[ \t]*\()/)) return id
+    if (id !~ /[0-9]/) return ""
+    if (bold || rest ~ /^:/ || (cell && rest ~ /^[ \t]*\|/)) return id
     return ""
+  }
+  # Skip HTML comments. A line can open one after its text; inline code cannot.
+  function in_comment(    s) {
+    if (comment) {
+      if (index($0, "-->")) comment = 0
+      return 1
+    }
+    s = $0
+    gsub(/`[^`]*`/, "", s)
+    if (!index(s, "<!--")) return 0
+    if (!index(substr(s, index(s, "<!--")), "-->")) comment = 1
+    return s ~ /^[ \t]*<!--/
   }
   function problem(text) { print text }
 
@@ -132,32 +156,31 @@ REPORT=$(LC_ALL=C awk '
       }
       next
     }
-    if (comment) {
-      if (index($0, "-->")) comment = 0
-      next
-    }
-    if (match($0, /^[ \t]*(```+|~~~+)/)) {
+    if (in_comment()) next
+    # Text with more backticks after the first ones is inline code
+    if ($0 !~ /^[ \t]*```+[^`]+`/ && match($0, /^[ \t]*(```+|~~~+)/)) {
       fence = substr($0, 1, RLENGTH)
       gsub(/[ \t]/, "", fence)
       item = ""
-      next
-    }
-    if ($0 ~ /^[ \t]*<!--/) {
-      if (!index($0, "-->")) comment = 1
       next
     }
     id = id_of($0)
     if (id != "" && id !~ /^SC-/) {
       item = id
       if (!(id in known)) { known[id] = 1; order[++requirements] = id }
-    } else if ($0 ~ /^[ \t]*$/ || $0 ~ /^[ \t]*([-*+]|[0-9]+[.)]|#+)[ \t]/) {
+      gap = 0
+    } else if ($0 ~ /^[ \t]*$/) {
+      gap = 1 # an indented paragraph after it still belongs to the item
+    } else if ($0 ~ /^[ \t]*([-*+]|[0-9]+[.)]|#+)[ \t]/ || (gap && $0 !~ /^[ \t]/)) {
       item = ""
     }
-    if (item != "" && $0 ~ /\*\*(SUPERSEDED( by [^*]+)?|RETIRED)\*\*[ \t.]*$/) retired[item] = 1
+    if (item != "" && $0 ~ /\*\*(SUPERSEDED( by [^*]+)?|RETIRED)\*\*[ \t.]*(\([^()]*\)[ \t.]*)?$/) retired[item] = 1
     next
   }
 
   # --- COMPLIANCE.md: collect the rows ---
+  FNR == 1 { comment = 0 }
+  in_comment() { next }
   {
     id = id_of($0)
     if (id != "") { row[++rows] = id; current = rows; next }
@@ -184,6 +207,7 @@ REPORT=$(LC_ALL=C awk '
         else if (s == "MISSING") { missing++; problem("line " line_number[i] ": MISSING") }
         else { invalid++; problem("line " line_number[i] ": unknown status \"" s "\"") }
       }
+      for (i = 1; i <= rows; i++) if (!count[i]) { invalid++; problem(row[i] ": no status") }
       total = statuses
     } else {
       for (i = 1; i <= statuses; i++) if (!line_row[i]) {
@@ -243,6 +267,13 @@ fi
 
 echo "COMPLIANCE_PASS total=$4 implemented=$5"
 [ "$RECORD_PASS" = true ] || exit 0
+# `record` compares the code with the start state, but only when there is one. It
+# also removes the start state, so a second try must not record what it refused.
+if { [ -z "$START" ] || [ ! -f "$START" ]; } && sh "$RECORD" fingerprint >/dev/null 2>&1; then
+  echo "The start of this verification is unknown; pass not recorded (rerun verify)" >&2
+  echo "VERIFY_NOT_RECORDED reason=no-start"
+  exit 3
+fi
 sh "$RECORD" record --feature "$SPEC_DIR"
 case $? in
   0) exit 0 ;;
