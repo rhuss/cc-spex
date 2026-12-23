@@ -5,18 +5,19 @@ status: drafted
 mode: light
 steps_total: 9
 step_results: pending,pending,pending,pending,pending,pending,pending,pending,pending
-drafted_at: 032d313
-drafted_fingerprint: abcea143a36388e48bd8f7ab28f8648d0c64934b45438b37842cdaec8b0d1533
+drafted_at: 6429bbb
+drafted_fingerprint: f3ed34f1a6fef56a4d20e523e85374f1f0415b714415cc47e02adcb34e1a4733
 tested_at:
 tested_fingerprint:
-updated: 2026-12-22
+updated: 2026-12-23
 ---
 
 # Try it: Idea Inbox Hardening
 
 <!-- runbook-status -->
-> **Status:** drafted · 0 of 9 steps · Mode: light · Drafted at 032d313 · 2026-12-22
+> **Status:** drafted · 0 of 9 steps · Mode: light · Drafted at 6429bbb · 2026-12-23
 <!-- /runbook-status -->
+
 
 ## What you're testing
 
