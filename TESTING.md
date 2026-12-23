@@ -9,6 +9,7 @@ Run these first. The rest of this document describes manual tests.
 ```bash
 make test                               # every safe suite, one at a time (15 to 20 minutes)
 make test JOBS=4                        # four at once
+make test-fast                          # without the slow suites (about 2 minutes)
 tests/run-suites.sh --list              # print the suites
 tests/run-suites.sh test_verify_record  # one suite
 tests/test_workflow_setup.sh --list-parts      # parts of the slowest suite
@@ -17,7 +18,7 @@ tests/test_workflow_setup.sh selection detach  # run two of them
 
 The command prints one line per suite, the output of each failed suite, and the names of the failed ones at the end. It fails when any suite fails. New files that match `tests/test_*.sh` or `tests/test_*.py` are included automatically.
 
-Ship and deep review look for a `test` target in the `Makefile` and therefore run `make test` when you use spex on this repository: ship after every task, deep review after every fix round. Deep review stops the run after 300 seconds and counts that as a failed test, so its gate can fail on healthy code. To avoid both, run `/spex:init --refresh` once, so that the installed commands honor `false`, and then set `implement.test_between_tasks: false` in `.specify/extensions/spex/spex-config.yml`, and `test_command` in `.specify/extensions/spex-deep-review/deep-review-config.yml` to the suites you need, for example `tests/run-suites.sh test_verify_record`. A refresh resets both files, so set the values again after each one.
+`make test-fast` leaves out the eight slow suites and takes about 2 minutes: `test_workflow_setup`, `test_worktree`, `test_init_detach`, `test_multi_harness`, `test_verify_gate`, `test_init_worktrees_git`, `test_verify_record` and `test_permissions`. Ship runs it after every task and deep review after every fix round, where the limit is 300 seconds. When you change setup, init, worktrees, permissions, the verification record or the commit hooks, run the matching slow suite yourself. `make test` has to pass once before a merge; verification (`/speckit-spex-finish`, `/speckit-spex-submit`) runs it.
 
 `tests/test_marketplace_install.sh` is never part of it, because it uninstalls the cc-spex plugin that you use. `make test-install` runs it.
 

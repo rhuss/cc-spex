@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`make test` runs every safe suite.** It finds the suites by name, runs them one at a time (`JOBS=N` runs several at once), lists the failed ones at the end, and is part of `make release`. The suite that uninstalls the real plugin is left out. `tests/test_workflow_setup.sh` can run in parts (`--list-parts`).
 
+- **A fast test target for ship and deep review.** When a `Makefile` has a `test-fast` target, ship runs it after every task and deep review after every fix round instead of `make test`. Deep review stops tests after 300 seconds and counts that as a failure, so a slow suite could fail the gate on healthy code. Verification still runs the complete suite before the code lands. This repository has such a target: it leaves out eight slow suites and names them at the end.
+
 - **Finish says which verification it relies on.** When `/speckit-spex-finish` skips the verification because a pass is recorded for the current code, it prints when, at which commit and for which feature that pass was recorded.
 
 ### Changed

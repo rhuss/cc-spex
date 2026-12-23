@@ -105,7 +105,7 @@ The deep review config (`deep-review-config.yml`) supports these test-related ke
 | `test_command` | string | `""` (empty) | Override auto-detected test command. When set, skips auto-detection. Example: `"make integration-test"` |
 | `test_timeout_seconds` | integer | `300` | Maximum seconds for test suite execution before timeout. Timeout is treated as a test failure. |
 
-When `test_command` is empty, the fix loop auto-detects the test command from the project structure (see Step 2).
+When `test_command` is empty, the fix loop auto-detects the test command from the project structure (see Step 2). A project whose full suite is slow can offer a subset as the `Makefile` target `test-fast`; it is preferred to `test`.
 
 ### Review Hints
 
@@ -220,7 +220,8 @@ fi
 TEST_CMD=$(yq -r '.test_command // ""' "$DEEP_REVIEW_CONFIG" 2>/dev/null || true)
 TEST_TIMEOUT=$(yq -r '.test_timeout_seconds // 300' "$DEEP_REVIEW_CONFIG" 2>/dev/null || printf '300\n')
 
-# 2. Makefile with test target
+# 2. Makefile with a fast test target (a subset for frequent runs) or a test target
+[ -z "$TEST_CMD" ] && grep -q '^test-fast:' Makefile 2>/dev/null && TEST_CMD="make test-fast"
 [ -z "$TEST_CMD" ] && grep -q '^test:' Makefile 2>/dev/null && TEST_CMD="make test"
 
 # 3. Go module

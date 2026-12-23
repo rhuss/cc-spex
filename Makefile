@@ -1,4 +1,4 @@
-.PHONY: validate install uninstall reinstall check-upstream test test-hook test-context-hook test-install test-install-remote test-setup-profile test-codex-plugin test-apply-extensions test-permissions test-detach test-workflow-setup test-generated-trees test-walkthrough test-statusline test-config-booleans test-flow-state test-ship-state test-adapt test-codex-progress test-worktree test-preserve-templates test-multi-harness release migrate sync-scripts sync-scripts-check help
+.PHONY: validate install uninstall reinstall check-upstream test test-fast test-hook test-context-hook test-install test-install-remote test-setup-profile test-codex-plugin test-apply-extensions test-permissions test-detach test-workflow-setup test-generated-trees test-walkthrough test-statusline test-config-booleans test-flow-state test-ship-state test-adapt test-codex-progress test-worktree test-preserve-templates test-multi-harness release migrate sync-scripts sync-scripts-check help
 
 MARKETPLACE := spex-plugin-development
 PLUGIN := spex@$(MARKETPLACE)
@@ -16,6 +16,11 @@ validate:
 JOBS ?= 1
 test:
 	@tests/run-suites.sh -j $(JOBS)
+
+# The suites that ship and deep review run after each task and fix round. They
+# prefer this target to `test`. A merge still needs `make test`.
+test-fast:
+	@tests/run-suites.sh --fast -j $(JOBS)
 
 test-setup-profile:
 	python3 -m unittest tests/test_setup_profile.py
@@ -289,6 +294,7 @@ help:
 	@echo "  reinstall           - Full uninstall and reinstall"
 	@echo "  migrate             - Remove old sdd plugin/marketplace (run automatically by install)"
 	@echo "  test                - Run every safe suite, one at a time (JOBS=N for N at once; tests/run-suites.sh --list)"
+	@echo "  test-fast           - Run all but the eight slow suites (used by ship and deep review)"
 	@echo "  test-hook           - Test the context hook"
 	@echo "  test-install        - Integration test: install from local marketplace"
 	@echo "  test-codex-plugin   - Test the bundled Codex plugin and \$$cc-spex-init bootstrap"

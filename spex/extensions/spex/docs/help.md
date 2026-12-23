@@ -466,7 +466,8 @@ BACKPRESSURE CONFIGURATION (.specify/extensions/spex/spex-config.yml)
     poll_interval_seconds: 60    # CI polling interval (default: 60)
 
   Per-task test checkpoints run during ship Stage 6 (implement).
-  Test command auto-detected: Makefile, package.json, go.mod, pytest, cargo.
+  Test command auto-detected: Makefile (test-fast, then test), package.json,
+  go.mod, pytest, cargo. Verify always runs the complete suite.
   Mid-impl review checkpoints at 1/3 and 2/3 (requires spex-deep-review, 3+ tasks).
   Agent leaderboard with MVP shown after every deep review run.
   At the end of the pipeline, ship presents a choice: submit PR, merge directly, or stop.

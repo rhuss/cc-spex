@@ -157,6 +157,21 @@ assert_has "the summary names the part" "$OUT" "  test_parts[two]"
 run -j 2 test_mention
 assert_eq "a suite that only mentions the option runs whole" "0:mention:" "$RC:$(cat "$LOG")"
 
+echo "=== Test: the fast run ==="
+suite test_worktree "true" # one of the names that --fast leaves out
+run --fast --list
+assert_eq "--fast --list exits 0" "0" "$RC"
+assert_lacks "a slow suite is left out" "$OUT" "test_worktree"
+assert_has "the others are in" "$OUT" "test_alpha"
+run --list
+assert_has "without --fast the slow suite is in" "$OUT" "test_worktree"
+run --fast
+assert_lacks "the slow suite does not run" "$(cat "$LOG")" "test_worktree"
+assert_has "the run says what it left out" "$OUT" "Left out: test_worktree"
+assert_has "and what to run before a merge" "$OUT" "make test"
+run --fast test_worktree
+assert_eq "--fast with a name is a usage error" "2" "$RC"
+
 echo "=== Test: the real directory ==="
 OUT=$(bash "$SCRIPT_DIR/run-suites.sh" --list)
 assert_lacks "the marketplace suite is not in the real list" "$OUT" "test_marketplace_install"
@@ -172,6 +187,14 @@ assert_eq "the runner recognizes that it has parts" "yes" \
   "$(grep -q '^ *--list-parts)' "$SETUP_SUITE" && echo yes || echo no)"
 MAKEFILE="$SCRIPT_DIR/../Makefile"
 assert_has "make test runs the runner" "$(grep -A1 '^test:' "$MAKEFILE")" 'tests/run-suites.sh -j $(JOBS)'
+assert_has "make test-fast runs the fast part" "$(grep -A1 '^test-fast:' "$MAKEFILE")" 'tests/run-suites.sh --fast'
+SLOW=$(sed -n 's/^SLOW="\(.*\)"$/\1/p' "$SCRIPT_DIR/run-suites.sh")
+for name in $SLOW; do
+  assert_eq "slow suite $name exists" yes "$([ -f "$SCRIPT_DIR/$name.sh" ] || [ -f "$SCRIPT_DIR/$name.py" ] && echo yes || echo no)"
+done
+assert_eq "the fast run is the full one without the slow suites" \
+  "$(printf '%s\n' "$(bash "$SCRIPT_DIR/run-suites.sh" --list)" | grep -vxF "$(printf '%s\n' $SLOW)")" \
+  "$(bash "$SCRIPT_DIR/run-suites.sh" --fast --list)"
 assert_has "make release runs the tests before the install test" "$(grep '^release:' "$MAKEFILE")" " test test-install"
 
 echo ""

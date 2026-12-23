@@ -218,8 +218,10 @@ Consider running `/speckit-spex-walkthrough` to try the feature before verifying
 **Execute all tests:**
 ```bash
 # Run full test suite
-npm test  # or pytest, go test, etc.
+npm test  # or make test, pytest, go test, etc.
 ```
+
+This is the last check before the code lands, so run the complete suite. Never use a fast subset such as `make test-fast` here, also when ship or deep review used it before.
 
 **Check results:**
 - All tests passing?

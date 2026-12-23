@@ -243,6 +243,31 @@ make -C "$WORK/sync" sync-scripts >/dev/null 2>&1
 sync_check
 assert_eq "sync-scripts repairs it" "0" "$SYNC_RC"
 
+echo "=== Ship and deep review prefer a fast test target, verify runs everything ==="
+RUN_MD="$REPO_ROOT/spex/extensions/spex-deep-review/commands/speckit.spex-deep-review.run.md"
+mkdir -p "$WORK/detect/.specify/extensions/spex-deep-review"
+awk '/^```bash$/ { on = 1; b = ""; next }
+     /^```$/ { if (on && b ~ /# 1\. Config override/) printf "%s", b; on = 0; next }
+     on { b = b $0 "\n" }' "$RUN_MD" > "$WORK/detect.sh"
+echo 'echo "[$TEST_CMD]"' >> "$WORK/detect.sh"
+detected() { # <Makefile content>
+  printf '%b' "$1" > "$WORK/detect/Makefile"
+  (cd "$WORK/detect" && bash "$WORK/detect.sh" 2>/dev/null)
+}
+assert_eq "a test target is used" "[make test]" "$(detected 'test:\n\ttrue\n')"
+assert_eq "a test-fast target comes first" "[make test-fast]" "$(detected 'test:\n\ttrue\ntest-fast:\n\ttrue\n')"
+assert_eq "other targets with that prefix do not count" "[make test]" "$(detected 'test:\n\ttrue\ntest-faster:\n\ttrue\n')"
+if command -v yq >/dev/null 2>&1; then
+  echo 'test_command: "make mine"' > "$WORK/detect/.specify/extensions/spex-deep-review/deep-review-config.yml"
+  assert_eq "test_command wins over both" "[make mine]" "$(detected 'test:\n\ttrue\ntest-fast:\n\ttrue\n')"
+fi
+SHIP_MD="$REPO_ROOT/spex/extensions/spex/commands/speckit.spex.ship.md"
+FAST_LINE=$(line_of "$SHIP_MD" "'test-fast' target: run 'make test-fast'")
+FULL_LINE=$(line_of "$SHIP_MD" "'test' target: run 'make test'")
+assert_eq "ship: test-fast comes before test" yes "$([ -n "$FAST_LINE" ] && [ "$FAST_LINE" -lt "$FULL_LINE" ] && echo yes || echo no)"
+VERIFY_MD=$(cat "$REPO_ROOT/spex/extensions/spex-gates/commands/speckit.spex-gates.verify.md")
+assert_has "verify runs the complete suite" "$VERIFY_MD" 'Never use a fast subset such as `make test-fast` here'
+
 echo "=== A declined progress display applies to the whole project (063 FR-030) ==="
 CODEX_SKILL=$(cat "$REPO_ROOT/spex/codex/skills/cc-spex-init/SKILL.md")
 HELP_TEXT=$(cat "$REPO_ROOT/$HELP_SOURCE")

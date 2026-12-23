@@ -552,7 +552,7 @@ Pipeline state is persisted to `.specify/.spex-state`, so interrupted runs can b
 
 The ship pipeline includes two automated feedback mechanisms that catch problems early:
 
-**Per-task test checkpoints** (Stage 6): After completing each task during implementation, the test suite runs automatically. If tests fail, the agent attempts to fix the regression before moving to the next task (max 2 attempts). This prevents compounding breakage where tasks 3-5 build on a broken foundation from task 2. Disable with `implement.test_between_tasks: false` in `.specify/extensions/spex/spex-config.yml`.
+**Per-task test checkpoints** (Stage 6): After completing each task during implementation, the test suite runs automatically. If tests fail, the agent attempts to fix the regression before moving to the next task (max 2 attempts). This prevents compounding breakage where tasks 3-5 build on a broken foundation from task 2. When the full suite is slow, add a `Makefile` target `test-fast` with a subset: ship and the fix loop of deep review prefer it to `test`, and verification still runs the complete suite before the code lands. Disable the checkpoints with `implement.test_between_tasks: false` in `.specify/extensions/spex/spex-config.yml`.
 
 **Mid-implementation review checkpoints** (Stage 6): When `spex-deep-review` is enabled and a feature has 3 or more tasks, fresh-context correctness review agents are spawned at the 1/3 and 2/3 task completion marks. Each checkpoint reviews all code so far against the spec, focusing only on correctness (not architecture, security, or test quality). Findings are fixed before implementation continues, preventing drift from compounding across the remaining tasks. Checkpoint results are recorded in the state file so the final deep review can show a layer comparison of what each review layer caught. Disable with `implement.review_checkpoints: false` in `.specify/extensions/spex/spex-config.yml`.
 
@@ -783,6 +783,7 @@ All `/speckit-*` commands remain unchanged.
 ```bash
 make validate          # Validate plugin and marketplace schemas
 make test              # Run every safe suite, one at a time (JOBS=4 runs four at once)
+make test-fast         # All but the eight slow suites, about 2 minutes (used by ship and deep review)
 make test-codex-project  # Test Codex guidance, security profiles, and linked worktrees
 make test-codex-plugin   # Test the bundled Codex plugin and $cc-spex-init bootstrap
 make test-apply-extensions  # Test exact extension selection
@@ -792,7 +793,7 @@ make test-install-remote  # Integration test: install from GitHub marketplace
 make release           # Full release: validate, test, update marketplace.json, tag, push, bump to dev, reinstall
 ```
 
-`make test` finds every `tests/test_*.sh` and `tests/test_*.py` by name, so a new suite needs no other change. It leaves out `test_marketplace_install.sh`, which uninstalls the real plugin (`make test-install` runs it). `tests/run-suites.sh --list` prints the suites, and `tests/run-suites.sh test_verify_record` runs one. The slowest suite can run in parts: `tests/test_workflow_setup.sh --list-parts`.
+`make test` finds every `tests/test_*.sh` and `tests/test_*.py` by name, so a new suite needs no other change. It leaves out `test_marketplace_install.sh`, which uninstalls the real plugin (`make test-install` runs it). `tests/run-suites.sh --list` prints the suites, and `tests/run-suites.sh test_verify_record` runs one. The slowest suite can run in parts: `tests/test_workflow_setup.sh --list-parts`. `make test-fast` is for frequent runs and prints what it left out. `make test` has to pass once before a merge.
 
 The release process is fully automated via `make release`, which runs the validation, `make test` and `make test-install` first:
 

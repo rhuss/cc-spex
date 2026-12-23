@@ -685,6 +685,7 @@ This stage runs in an isolated subagent to prevent context accumulation in the o
    in tasks.md (before starting the next task), you MUST:
 
    1. Auto-detect the project's test command using this priority:
+      - If a Makefile exists with a 'test-fast' target: run 'make test-fast'
       - If a Makefile exists with a 'test' target: run 'make test'
       - If package.json exists with a 'test' script: run 'npm test'
       - If go.mod exists: run 'go test ./...'

@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # run-suites.sh - Run the test suites of this directory
 #
-# Usage: tests/run-suites.sh [-j N] [--list] [name ...]
+# Usage: tests/run-suites.sh [-j N] [--fast] [--list] [name ...]
 #
 #   -j N     run N suites at once (default 1). Suites that offer --list-parts
 #            are then split into their parts.
+#   --fast   leave out the slow suites (SLOW below). Ship and deep review use this
+#            through `make test-fast`. It does not replace `make test`, which has
+#            to pass before a merge.
 #   --list   print the suites and run nothing
 #   name     a suite, with or without tests/ and the file extension
 #            (default: all of them)
@@ -22,20 +25,27 @@ set -uo pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(dirname "$DIR")"
 EXCLUDED="test_marketplace_install"
+# Left out by --fast. These eight need most of the time. The others take about
+# 2 minutes together on a busy machine, and deep review stops a run after 5
+# minutes. Keep that distance when you add a suite: list it here when it takes
+# more than about 20 seconds.
+SLOW="test_workflow_setup test_worktree test_init_detach test_multi_harness test_verify_gate test_init_worktrees_git test_verify_record test_permissions"
 
 usage_error() {
   echo "ERROR: $1" >&2
-  echo "Usage: tests/run-suites.sh [-j N] [--list] [name ...]" >&2
+  echo "Usage: tests/run-suites.sh [-j N] [--fast] [--list] [name ...]" >&2
   exit 2
 }
 
 JOBS=1
 LIST=false
+FAST=false
 NAMES=()
 while [ $# -gt 0 ]; do
   case "$1" in
     -j) [ $# -ge 2 ] || usage_error "-j needs a number"; JOBS="$2"; shift ;;
     -j*) JOBS="${1#-j}" ;;
+    --fast) FAST=true ;;
     --list) LIST=true ;;
     -*) usage_error "unknown option $1" ;;
     *) NAMES+=("$1") ;;
@@ -46,12 +56,21 @@ case "$JOBS" in
   ''|*[!0123456789]*|0*|????*) usage_error "-j needs a number from 1 to 999, got '$JOBS'" ;;
 esac
 
+[ "$FAST" = false ] || [ ${#NAMES[@]} -eq 0 ] ||
+  usage_error "--fast cannot be combined with suite names"
+
 # --- Discover and select ---
 FILES=()
+LEFT_OUT=""
 for file in "$DIR"/test_*.sh "$DIR"/test_*.py; do
   [ -f "$file" ] || continue
   file="${file##*/}"
   [ "${file%.*}" != "$EXCLUDED" ] || continue
+  if [ "$FAST" = true ]; then
+    case " $SLOW " in
+      *" ${file%.*} "*) LEFT_OUT="$LEFT_OUT ${file%.*}"; continue ;;
+    esac
+  fi
   FILES+=("$file")
 done
 [ ${#FILES[@]} -gt 0 ] || usage_error "no suites in $DIR"
@@ -179,6 +198,7 @@ while [ "$next" -lt ${#UNITS[@]} ] || [ ${#ACTIVE[@]} -gt 0 ]; do
 done
 
 echo ""
+[ -z "$LEFT_OUT" ] || echo "Left out:$LEFT_OUT. Run \`make test\` before a merge."
 if [ ${#FAILED[@]} -eq 0 ]; then
   echo "$PASSED passed, 0 failed"
   exit 0
