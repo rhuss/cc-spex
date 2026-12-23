@@ -21,7 +21,8 @@
 # in the git dir (spex-verify-start), so it survives separate shell calls.
 # `record` compares against it (or against an explicit --expect), so a pass is
 # never recorded for code that changed while the gates were running. `record`
-# removes the start file afterwards.
+# removes the start file afterwards. Only spex-compliance-gate.sh calls `record`
+# (spec 065). Command texts run that gate and never `record` itself.
 #
 # The record also holds the version of the fingerprint algorithm. A record or a
 # start file of another version says nothing about the current code: the record

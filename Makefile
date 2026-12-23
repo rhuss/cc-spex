@@ -1,4 +1,4 @@
-.PHONY: validate install uninstall reinstall check-upstream test test-fast test-hook test-context-hook test-install test-install-remote test-setup-profile test-codex-plugin test-apply-extensions test-permissions test-detach test-workflow-setup test-generated-trees test-walkthrough test-statusline test-config-booleans test-flow-state test-ship-state test-adapt test-codex-progress test-worktree test-preserve-templates test-multi-harness release migrate sync-scripts sync-scripts-check help
+.PHONY: validate install uninstall reinstall check-upstream test test-fast test-hook test-context-hook test-install test-install-remote test-setup-profile test-codex-plugin test-apply-extensions test-permissions test-detach test-workflow-setup test-generated-trees test-walkthrough test-statusline test-config-booleans test-flow-state test-ship-state test-adapt test-codex-progress test-worktree test-preserve-templates test-multi-harness test-compliance-gate release migrate sync-scripts sync-scripts-check help
 
 MARKETPLACE := spex-plugin-development
 PLUGIN := spex@$(MARKETPLACE)
@@ -75,6 +75,9 @@ test-preserve-templates:
 
 test-multi-harness:
 	@tests/test_multi_harness.sh
+
+test-compliance-gate:
+	@tests/test_compliance_gate.sh
 
 test-walkthrough:
 	@tests/test_runbook_status.sh
@@ -183,7 +186,7 @@ release: validate sync-scripts-check test test-install
 
 # Script inventory: which canonical scripts (in spex/scripts/) belong to which extensions
 SCRIPTS_spex := spex-flow-state.sh spex-ship-state.sh spex-ship-state.py spex-ship-statusline.sh spex-finish-context.sh spex-worktree-cwd.sh spex-runbook-status.sh spex-runbook-status.py spex-runbook-check.sh spex-runbook-check.py spex-runbook-fixture.sh spex-runbook-clip.sh spex-finish-preserve-specs.sh spex-verify-record.sh spex-persistence-model.sh
-SCRIPTS_spex_gates := spex-flow-state.sh spex-closeout-gate.sh spex-runbook-status.sh spex-runbook-status.py spex-verify-record.sh
+SCRIPTS_spex_gates := spex-flow-state.sh spex-closeout-gate.sh spex-compliance-gate.sh spex-runbook-status.sh spex-runbook-status.py spex-verify-record.sh
 SCRIPTS_spex_collab := spex-flow-state.sh
 SCRIPTS_spex_deep_review := spex-flow-state.sh detect-cc-review.sh
 SCRIPTS_spex_worktrees := spex-worktree.sh
@@ -302,6 +305,7 @@ help:
 	@echo "  test-multi-harness  - Test Codex and Claude Code side by side in one project"
 	@echo "  test-permissions    - Test Claude permission rule apply/migrate (spex-permissions.sh)"
 	@echo "  test-detach         - Test spex-detach (verify/ensure, config preserve, init refresh path)"
+	@echo "  test-compliance-gate - Test the compliance gate (spex-compliance-gate.sh)"
 	@echo "  test-install-remote - Integration test: install from GitHub marketplace"
 	@echo "  sync-scripts        - Copy canonical scripts and the help file to the extension directories"
 	@echo "  sync-scripts-check  - Verify extension scripts and the help file match their sources (used by release)"

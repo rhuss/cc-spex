@@ -277,37 +277,43 @@ A feature that went through `speckit-spex-evolve` records accepted changes with 
 - **FR-023**: Do NOT raise a drift or compliance finding whose only evidence is the wording of a completed task (`- [x]`/`- [X]`) in `tasks.md`. A completed task's old wording differing from the current spec is not a gap.
 - **FR-024**: Still mark every **live** spec item the code does not satisfy as `MISSING`. Excluding superseded/retired items MUST NOT suppress genuine gaps against current intent.
 
-**Check each LIVE requirement and emit a machine-readable compliance matrix:**
+**Check each LIVE requirement and write the result to `$FEATURE_DIR/COMPLIANCE.md`:**
 
-For each live functional requirement in the spec, determine its status. There are exactly two valid statuses:
+For each live numbered requirement in the spec (`FR-` and `NFR-` IDs), determine its status. There are exactly two valid statuses:
 
 - **IMPLEMENTED**: Code fully implements the requirement. You can point to the function, the test, and the behavior.
 - **MISSING**: Code does not implement the requirement, or implements it only partially.
 
 There is NO "PARTIAL" status. There is NO "COMPLIANT (with documented gap)" status. There is NO "IMPLEMENTED (known limitation)" status. If the code doesn't fully do what the spec says MUST happen, the status is MISSING.
 
+Write the file anew in every run, also when one exists from an earlier run. Use exactly this format, with one row per requirement and nothing after the status. Explanations belong in `Evidence:`:
+
 ```markdown
-Functional Requirement 1: [From spec]
+# Compliance
+
+FR-001: [short text from the spec]
   Status: IMPLEMENTED | MISSING
   Evidence: [file:line where it's implemented, or why it's missing]
 
-Functional Requirement 2: [From spec]
+FR-002: [short text from the spec]
   Status: IMPLEMENTED | MISSING
   Evidence: [file:line where it's implemented, or why it's missing]
 ```
 
-**After checking ALL requirements, emit a machine-readable gate result block:**
+When the spec has no numbered requirements, write one row per requirement with a short text in place of the ID. Success criteria do not belong in this file (step 5 checks them).
 
-```
-SPEC_COMPLIANCE_RESULT:
-  total: N
-  implemented: N
-  missing: N
-  percentage: XX%
-  gate: PASS | FAIL
+Do not write totals, a percentage or a verdict. You report the status of each requirement; the compliance gate counts and decides.
+
+**After checking ALL requirements, run the compliance gate:**
+
+```bash
+COMPLIANCE_GATE=".specify/extensions/spex-gates/scripts/spex-compliance-gate.sh"
+[ -f "$COMPLIANCE_GATE" ] || COMPLIANCE_GATE="spex/scripts/spex-compliance-gate.sh"
+sh "$COMPLIANCE_GATE" "$FEATURE_DIR"
+echo "COMPLIANCE_EXIT=$?"
 ```
 
-The gate value is determined mechanically: if `missing > 0`, the gate is `FAIL`. No exceptions. No judgment calls. No "but it's a known gap." If the spec says MUST and the code doesn't, it's MISSING, and the gate is FAIL.
+It compares the rows with the requirements in `spec.md`. It fails on a `MISSING` status, on any other status than the two above, on a requirement without a row and on a row without a requirement. Its verdict is final. No exceptions. No judgment calls. No "but it's a known gap."
 
 **Anti-rationalization guardrails (read these before making your compliance decision):**
 
@@ -322,12 +328,17 @@ You WILL be tempted to let partial compliance pass. You will find plausible reas
 | "It's only partially implemented" | Partial is not complete. MISSING. |
 | "The user knows about this" | User awareness doesn't change compliance. MISSING. |
 
-The only valid paths when the gate is FAIL:
+The only valid paths when a requirement is MISSING:
 1. Implement the missing requirement, then re-run verify
 2. Run `/speckit-spex-evolve` to formally remove or defer the requirement from the spec, then re-run verify
 
-**If compliance = 100%:** Proceed to next step.
-**If compliance < 100%:** STOP. Do not proceed. Report the MISSING requirements and suggest the two valid resolution paths above.
+**Act on the result of the gate:**
+
+- `COMPLIANCE_PASS` (exit 0): proceed to the next step. Relay a warning when there is one.
+- `COMPLIANCE_SKIP` (exit 0): there was no result to check. Write `COMPLIANCE.md` as described above and run the gate again. If it still skips, proceed and relay the warning.
+- `COMPLIANCE_FAIL` (exit 1): STOP. Do not proceed. Report the lines that the gate printed, with `spec compliance` as the failing gate, and suggest the two valid resolution paths above. If a row is wrong only in its format or a requirement was forgotten, check that requirement again, correct the file and rerun the gate. Never change a status just to make the gate pass.
+- `COMPLIANCE_STRICT_FAIL` (exit 1): STOP. `SPEX_COMPLIANCE_STRICT=1` requires a result and a spec with numbered requirements. Report the reason that the gate printed.
+- Any other exit code: the compliance could not be checked. STOP and report `ERROR` with the message.
 
 ### 4. Check for Spec Drift
 
@@ -396,13 +407,9 @@ If any criterion not met:
 
 **Status:** COMPLIANT / NON-COMPLIANT
 
-**Compliance Score:** XX%
+**Compliance gate:** [the line that the gate printed, for example `COMPLIANCE_PASS total=12 implemented=12`]
 
-### Requirements Status
-- Functional: X/X (XX%)
-- Error Cases: X/X (XX%)
-- Edge Cases: X/X (XX%)
-- Non-Functional: X/X (XX%)
+**Details:** `COMPLIANCE.md` in the spec directory
 
 ### Deviations
 [List any deviations found]
@@ -442,32 +449,35 @@ OR
 **All conditions must be true:**
 - [x] All tests passing
 - [x] Code hygiene review clean (no dead code, no mutation bugs, no orphans)
-- [x] `SPEC_COMPLIANCE_RESULT.gate` is `PASS` (100% compliance, zero MISSING)
+- [x] The compliance gate exited with 0 in step 3
 - [x] No spec drift
 - [x] All success criteria met
 
 **If ALL true:**
 - VERIFIED: Proceed to completion
 - Safe to commit/merge/deploy
-- **Record the pass** for the current code state, so finish and the pre-commit reminder recognize it (also across `/clear` and new sessions, until code outside `specs/` and `brainstorm/` changes):
+- **Record the pass** for the current code state, so finish and the pre-commit reminder recognize it (also across `/clear` and new sessions, until code outside `specs/` and `brainstorm/` changes). Only the compliance gate writes the record. It checks the result again and records only when it passes:
   ```bash
-  RECORD=".specify/extensions/spex-gates/scripts/spex-verify-record.sh"
-  [ -f "$RECORD" ] || RECORD="spex/scripts/spex-verify-record.sh"
-  # record compares against the start state stored by `begin`
-  sh "$RECORD" record --feature "$FEATURE_DIR"
-  RECORD_EXIT=$?
+  COMPLIANCE_GATE=".specify/extensions/spex-gates/scripts/spex-compliance-gate.sh"
+  [ -f "$COMPLIANCE_GATE" ] || COMPLIANCE_GATE="spex/scripts/spex-compliance-gate.sh"
+  # the record is compared against the start state stored by `begin`
+  sh "$COMPLIANCE_GATE" --record "$FEATURE_DIR"
+  echo "GATE_EXIT=$?"
   ```
-  The recorded feature is exactly the `FEATURE_DIR` that was verified.
-  - `RECORD_EXIT=0`: the pass is recorded. If `begin` had failed at the start, add `warning: pass recorded without a start-state check` to the result block.
-  - `RECORD_EXIT=1`: code changed while the gates ran, or spex was updated meanwhile (the output has `reason=fingerprint-version`), so nothing was recorded and the run is not verified (do not report PASS). Restart **once** from the start of The Process: run `begin` again (the failed `record` removed the start state), then step 0. If `record` exits 1 again on the restarted run, stop and report `ERROR` with `error: code changed during verification` and the output of `git status --short` (outside `specs/` and `brainstorm/`); a test suite that writes untracked artifacts (coverage, reports, snapshots) causes this, and the fix is to add those artifacts to `.gitignore`.
-  - Any other non-zero `RECORD_EXIT` (2: no git repository, missing `jq` or Python, unwritable git directory; 127: script not found): the gates passed but the pass could not be recorded. Report PASS and add `warning: pass not recorded: <first stderr line>` to the result block, so the caller knows finish and the pre-commit reminder will not see it.
+  The recorded feature is exactly the `FEATURE_DIR` that was verified. Never write the record in another way.
+  - `GATE_EXIT=0` with `VERIFY_RECORDED`: the pass is recorded. If `begin` had failed at the start, add `warning: pass recorded without a start-state check` to the result block.
+  - `GATE_EXIT=0` with `COMPLIANCE_SKIP`: there was no result to check. Report PASS and add `warning: pass not recorded: no compliance result to check` to the result block.
+  - `GATE_EXIT=1`: the result does not pass. The run is not verified: report `FAIL` with `spec compliance` as the failing gate.
+  - `GATE_EXIT=3`: code changed while the gates ran, or spex was updated meanwhile (the output has `reason=fingerprint-version`), so nothing was recorded and the run is not verified (do not report PASS). Restart **once** from the start of The Process: run `begin` again (the failed recording removed the start state), then step 0. If the gate exits 3 again on the restarted run, stop and report `ERROR` with `error: code changed during verification` and the output of `git status --short` (outside `specs/` and `brainstorm/`); a test suite that writes untracked artifacts (coverage, reports, snapshots) causes this, and the fix is to add those artifacts to `.gitignore`.
+  - `GATE_EXIT=4` (no git repository, missing `jq` or Python, unwritable git directory): the gates passed but the pass could not be recorded. Report PASS and add `warning: pass not recorded: <first stderr line>` to the result block, so the caller knows finish and the pre-commit reminder will not see it.
+  - Any other exit code: the compliance could not be checked. Report `ERROR` with the message.
 
 **If ANY false:**
 - NOT VERIFIED: Block completion
 - Fix issues before proceeding
 - Re-run verification after fixes
 
-**A failed or interrupted run never records a pass.** Only call `record` after every gate above passed in this run. If any step errors, is interrupted, or is skipped, do not call `record`.
+**A failed or interrupted run never records a pass.** Only run the gate with `--record` after every gate above passed in this run. If any step errors, is interrupted, or is skipped, do not run it.
 
 **Emit the result block** at the end of every run (callers such as finish read it):
 
