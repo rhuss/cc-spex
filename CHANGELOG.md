@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Finish says which verification it relies on.** When `/speckit-spex-finish` skips the verification because a pass is recorded for the current code, it prints when, at which commit and for which feature that pass was recorded.
 
+- **A script decides whether a feature complies with its spec.** The agent that ran `/speckit-spex-gates-verify` filled in the compliance result and drew the conclusion itself. It now writes the status of each requirement to `specs/<feature>/COMPLIANCE.md`, and `spex-compliance-gate.sh` compares that with the spec. An invented status, a forgotten requirement or a row without a requirement fails, and totals in the result are ignored. Only this script records a verification, and a failure removes the record of an earlier pass. Without a result, or for a spec without numbered requirements, it warns; `SPEX_COMPLIANCE_STRICT=1` turns that into a failure. Run `/spex:init --refresh` to get the script into a project.
+
 ### Changed
 
 - **Recorded verifications and walkthroughs count as out of date once.** The code fingerprint now includes the executable bit of each file, and a verification record stores the version of the fingerprint algorithm. Records and walkthrough results from an earlier version are reported as stale. Run `/spex:init --refresh` (Codex: `$cc-spex-init --refresh`) in the project first, because its own copy of the scripts writes the record, then `/speckit-spex-gates-verify` again. The commit reminder says so when it finds such a record.

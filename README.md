@@ -393,6 +393,14 @@ When a spec includes a `## Constants` section, the review-code gate automaticall
 
 The gate checks: value mismatches (spec says `5%`, code says `10%`), missing constants (declared in spec but absent in code), and consolidation (constants spread across multiple files instead of a single module). If the spec has no `## Constants` section, the check is silently skipped.
 
+#### Compliance gate
+
+The agent that verifies a feature does not decide whether it complies with the spec. It writes one row per requirement to `specs/<feature>/COMPLIANCE.md`, with the status `IMPLEMENTED` or `MISSING`. Then `spex-compliance-gate.sh` compares the rows with the requirements in `spec.md` and counts them itself. It fails on a missing requirement, any other status, a requirement without a row and a row without a requirement. Only this script records a verification, so finish and the commit reminder rely on a checked result.
+
+Without a result, the gate warns and lets the work pass, but records nothing. For a spec without numbered requirements (`FR-001`), it warns and checks only the statuses. Set `SPEX_COMPLIANCE_STRICT=1` to fail in both cases.
+
+The gate cannot see whether a status is true. A partial implementation that the agent marks as `IMPLEMENTED` is a matter for the code review.
+
 **`spex-deep-review`** (requires `spex-gates`): Multi-perspective code review with six specialized agents (correctness, architecture, security, production readiness, test quality, goal alignment). Critical and Important findings trigger an autonomous fix loop (up to 3 rounds). Integrates with CodeRabbit and Codex CLIs when available.
 
 **`spex-teams`** (experimental, requires `spex-gates`): Parallel implementation via Claude Code Agent Teams. When combined with `spex-deep-review`, review agents run in parallel.
@@ -505,7 +513,7 @@ These commands are provided by spex extensions and available after `/spex:init`.
 | `/speckit-spex-walkthrough` | spex | Try the feature: a testability check (one line and no files when nothing can be tried by hand), a tutorial-style `RUNBOOK.md` (each step says why, the exact command, and what you should see), then a co-pilot session where you run each command yourself (it lands on the clipboard) or let the agent run it with full expected-versus-actual output. Light and full fixture modes; advisory (never hard-blocks). `--draft` drafts without running; `--force` overrides a not-testable verdict; `<feature>` runs a drafted runbook later |
 | `/speckit-spex-submit` | spex | Push and create PR for team review. Runs verification, commits outstanding changes, creates PR with spec-linked body and REVIEWERS.md. `--watch`: monitor CI, auto-fix failures, triage review comments |
 | `/speckit-spex-finish` | spex | Verify + walkthrough gate + squash + merge/keep (land the code). Runs `/speckit-spex-gates-verify` first and stops before squash or merge when any gate fails (skips the run when a pass is already recorded for the current code, and prints when, at which commit and for which feature it was recorded). Then reads the runbook status (from `/speckit-spex-walkthrough`) and offers to run or resume it when it is not passed (a drafted runbook can also be skipped and marked done, recording every step as skipped), squashes commits with a conventional commit message, merges or keeps. When spex-detach enabled: archives specs to sibling repo and preserves the spec dir back to the main checkout before removing the worktree. `--no-verify`: skip verification. `--no-walkthrough`: skip the walkthrough gate |
-| `/speckit-spex-gates-verify` | spex-gates | Verification only (finish runs it first) |
+| `/speckit-spex-gates-verify` | spex-gates | Verification only (finish runs it first). Writes the status of each requirement to `COMPLIANCE.md`; the [compliance gate](#compliance-gate) decides |
 | `/speckit-spex-deep-review-review` | spex-deep-review | Multi-perspective code review with 5 agents |
 | `/speckit-spex-worktrees-manage` | spex-worktrees | List, finish, clean up, or repair git worktrees (prepare and finalize run as specify hooks) |
 | `/speckit-spex-collab-reviewers` | spex-collab | Generate REVIEWERS.md review guide, offer `[Spec]` PR (fires automatically via hook) |

@@ -1,7 +1,8 @@
 # Brainstorm: Mechanical Compliance Gate (move the verify verdict out of the agent)
 
 **Date:** 2026-10-04
-**Status:** idea
+**Status:** active
+**Spec:** 065-compliance-gate
 **Origin:** Fact check of the blog post "Fences the Flock Can't Talk Around" (ro14nd.de), which described a compliance script that does not exist.
 
 ## Problem Framing
@@ -70,7 +71,7 @@ A fresh-context agent re-audits the matrix.
 
 ## Decision
 
-Not decided. Leaning A now, B as opt-in strict mode (mirroring `SPEX_CLOSEOUT_STRICT`), D as a later complement for the relabeling case.
+Approach A, built as spec 065. No commit is blocked (B). D stays a possible later complement for the relabeling case. The open questions below are answered in the Clarifications of the spec; the hook against direct writes is in the idea inbox (`verification-record-write-guard`).
 
 ## Key Requirements (draft)
 

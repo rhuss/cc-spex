@@ -219,3 +219,12 @@ _Review-related ideas (goal-alignment-skip-behavior, spec-completeness, platform
 - **Summary**: Ship accepts `--external`, `--coderabbit`, `--copilot` and `--codex`, but stage 7 forwards only the `--no-*` flags, so `ship --copilot` has no effect when the config says `copilot: false`.
 
 > Forward all external tool flags in their original order, like review-code does since PR #60.
+
+### verification-record-write-guard
+
+- **Source**: spec 065
+- **Date**: 2026-12-23
+- **Reference**: 065-compliance-gate, brainstorm 46
+- **Summary**: Only the compliance gate should write the verification record, but nothing stops an agent from running `spex-verify-record.sh record` or writing `spex-verified.json` itself.
+
+> A hook before tool calls could deny both. It has to work in every harness, and it must still allow the gate, which calls the record script itself.

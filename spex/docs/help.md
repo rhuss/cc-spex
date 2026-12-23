@@ -278,6 +278,8 @@ spex COMMANDS (helpers and configuration)
   /speckit-spex-gates-review-code  Check code compliance against spec
                                 (includes spec-declared constants drift check)
   /speckit-spex-gates-verify  Verification only (finish runs it first)
+                                Writes COMPLIANCE.md; a script compares it
+                                with the spec and decides
   /speckit-spex-evolve        Reconcile spec/code drift. Once tasks are
                               complete, flow-back: mark old requirements
                               SUPERSEDED by <ID> / RETIRED, add dated revision
@@ -321,6 +323,12 @@ CLOSING OUT A FEATURE (after review passes)
   merges to main with worktree cleanup, or keeps the branch.
   Use --no-verify to skip verification and --no-walkthrough to skip the
   walkthrough gate.
+
+  Compliance gate: verify writes one row per requirement (IMPLEMENTED or
+  MISSING) to specs/<feature>/COMPLIANCE.md. A script compares the rows with
+  spec.md, counts them and is the only one that records a verification.
+  Without a result, or without numbered requirements in the spec, it warns.
+  SPEX_COMPLIANCE_STRICT=1 turns these two warnings into a failure.
 
   Commit reminder: a git commit on a feature branch whose spec has a
   tasks.md, carrying code (not only specs/docs) and with no verification
