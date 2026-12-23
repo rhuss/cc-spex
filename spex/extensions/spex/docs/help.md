@@ -202,6 +202,8 @@ spex COMMANDS (helpers and configuration)
                                 Every run copies edited core templates in
                                 .specify/templates/ to .specify/templates/overrides/
                                 before specify init --force resets them ("Preserved:")
+                                Settings in .specify/extensions/*/*-config.yml are
+                                kept too (for example copilot: false)
                                 Codex and Claude Code can share a project: every
                                 harness already installed is kept and refreshed, and
                                 the harness in .specify/spex.json stays the default

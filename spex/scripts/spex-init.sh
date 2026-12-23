@@ -472,16 +472,17 @@ install_agent_adapter() {
   esac
 }
 
-# --- Save the spex-detach configuration before anything is reinstalled ---
-# Reinstalling spex-detach deletes its configuration and installs the
-# template; install_extensions restores the saved copy right after re-adding
-# it (FR-007). A failed save stops init before anything is changed (FR-009).
-detach_config() {
-  sh "$(cd "$(dirname "$0")/.." && pwd)/scripts/spex-detach-config.sh" "$@"
+# --- Save the extension settings before anything is reinstalled ---
+# Reinstalling an extension deletes its configuration and installs the
+# template; install_extensions restores the saved copy right after adding it
+# again (for spex-detach: FR-007). A failed save stops init before anything is
+# changed (FR-009).
+extension_config() {
+  sh "$(cd "$(dirname "$0")/.." && pwd)/scripts/spex-extension-config.sh" "$@"
 }
 
-save_detach_config() {
-  detach_config save || exit 1
+save_extension_config() {
+  extension_config save || exit 1
 }
 
 # --- Bundled extensions, in dependency order ---
@@ -544,8 +545,8 @@ install_extensions() {
     selection="spex-worktrees"
   fi
   if ! sh "$plugin_root/scripts/spex-ensure-git-extension.sh" "$selection"; then
-    # The saved detach configuration is not needed: nothing was reinstalled.
-    detach_config discard-unchanged
+    # The saved settings are not needed: nothing was reinstalled.
+    extension_config discard-unchanged
     return 1
   fi
 
@@ -572,12 +573,12 @@ install_extensions() {
     fi
     if specify extension add "$ext_path" --dev; then
       installed=$((installed + 1))
-      # Put the configuration saved by save_detach_config back over the
-      # template (no saved copy: the template stays).
-      if [ "$ext_id" = "spex-detach" ] && ! detach_config restore; then
+      # Put the settings saved by save_extension_config back over the template
+      # (no saved copy: the template stays). spex-gates has no settings.
+      if [ "$ext_id" != "spex-gates" ] && ! extension_config restore "$ext_id"; then
         # The error is shown. The selection is still applied below, so the
         # other extensions do not stay enabled by accident.
-        detach_restored=false
+        [ "$ext_id" != "spex-detach" ] || detach_restored=false
         rc=1
       fi
     else
@@ -899,12 +900,12 @@ case "${1:-}" in
     # A was-enabled marker is only meaningful within one no-flag /spex:init;
     # drop one left by an abandoned run.
     rm -f .specify/.spex-detach-was-enabled 2>/dev/null || true
-    save_detach_config
+    save_extension_config
     do_refresh
     ;;
   --update)
     rm -f .specify/.spex-detach-was-enabled 2>/dev/null || true
-    save_detach_config
+    save_extension_config
     do_update
     ;;
   --clear)
@@ -967,9 +968,9 @@ case "${1:-}" in
     fi
 
     # Legacy path: no workflow available
-    # Save the detach configuration here, before anything changes and outside
+    # Save the extension settings here, before anything changes and outside
     # the fast path's output-discarding (install_extensions) subshell.
-    save_detach_config
+    save_extension_config
     migrate_phase_marker
     # Fast path: already ready?
     if check_ready; then
@@ -988,12 +989,18 @@ case "${1:-}" in
       _inst_out=$(install_extensions 2>&1) || _inst_rc=$?
       if [ "$_inst_rc" -ne 0 ]; then
         printf '%s\n' "$_inst_out" >&2
-        # When restoring the detach configuration failed during the install,
-        # retry it, so the next run starts from the user's configuration.
-        # When spex-detach was not re-added, the saved copy stays for the next
-        # run (as on the other paths).
-        if detach_config pending; then
-          detach_config restore || exit 1
+        # When restoring settings failed during the install, retry it, so the
+        # next run starts from the user's configuration. The copy of an
+        # extension that was not added again stays for the next run (as on the
+        # other paths).
+        _detach_pending=false
+        ! extension_config pending spex-detach || _detach_pending=true
+        for _ext in "${SPEX_EXTENSIONS[@]}"; do
+          if [ "$_ext" != spex-gates ] && extension_config pending "$_ext"; then
+            extension_config restore "$_ext" || exit 1
+          fi
+        done
+        if [ "$_detach_pending" = true ]; then
           echo "ERROR: restoring the spex-detach configuration failed during the install; it is restored now. Run /spex:init again: spex-detach may still be disabled although it is selected." >&2
         fi
         exit 1

@@ -61,16 +61,17 @@ steps:
       fi
       printf "%s" "$SOURCE"
 
-  # Save the spex-detach configuration before anything changes the project:
-  # reinstalling spex-detach deletes it and installs the template, and
-  # install-ext-spex-detach restores it (FR-007, FR-009). A failed save stops
-  # setup here, before any change. The saved copy lives in .specify/, outside
-  # the extension directory that `specify extension remove` deletes.
+  # Save the settings of every extension before anything changes the project:
+  # reinstalling an extension deletes its configuration and installs the
+  # template, and the install-ext-* steps restore it (for spex-detach: FR-007,
+  # FR-009). A failed save stops setup here, before any change. The saved copies
+  # live in .specify/, outside the extension directories that
+  # `specify extension remove` deletes.
   - id: save-detach-config
     type: shell
     run: |
       SOURCE="{{ steps.validate-source.output.stdout }}"
-      sh "$SOURCE/scripts/spex-detach-config.sh" save || exit 1
+      sh "$SOURCE/scripts/spex-extension-config.sh" save || exit 1
       printf "ok"
 
   # Snapshot the registry before the extensions are reinstalled, so the apply
@@ -247,14 +248,14 @@ steps:
   # spex-worktrees needs the spec-kit git extension. This runs after
   # `specify init` (a first setup has no project before that) and before the
   # first extension is reinstalled, so a refusal leaves the enabled extensions
-  # and the stored selection as they were. The configuration that
-  # save-detach-config saved is not needed then.
+  # and the stored selection as they were. The copies that save-detach-config
+  # made are not needed then.
   - id: enforce-git-extension
     type: shell
     run: |
       SOURCE="{{ steps.validate-source.output.stdout }}"
       if ! sh "$SOURCE/scripts/spex-ensure-git-extension.sh" "{{ steps.selected-extensions.output.stdout }}"; then
-        sh "$SOURCE/scripts/spex-detach-config.sh" discard-unchanged
+        sh "$SOURCE/scripts/spex-extension-config.sh" discard-unchanged
         exit 1
       fi
       printf "ok"
@@ -290,7 +291,9 @@ steps:
       # Always --dev: without it specify treats the path as a catalog name.
       # --dev copies the extension into the project, so a temporary source
       # can be deleted afterwards.
-      specify extension add "$EXT_PATH" --dev
+      specify extension add "$EXT_PATH" --dev || exit 1
+      # The settings that save-detach-config saved go back over the template.
+      sh "$SOURCE/scripts/spex-extension-config.sh" restore "$EXT"
 
   - id: install-ext-spex-gates
     type: shell
@@ -320,7 +323,9 @@ steps:
       # Always --dev: without it specify treats the path as a catalog name.
       # --dev copies the extension into the project, so a temporary source
       # can be deleted afterwards.
-      specify extension add "$EXT_PATH" --dev
+      specify extension add "$EXT_PATH" --dev || exit 1
+      # The settings that save-detach-config saved go back over the template.
+      sh "$SOURCE/scripts/spex-extension-config.sh" restore "$EXT"
 
   - id: install-ext-spex-deep-review
     type: shell
@@ -335,7 +340,9 @@ steps:
       # Always --dev: without it specify treats the path as a catalog name.
       # --dev copies the extension into the project, so a temporary source
       # can be deleted afterwards.
-      specify extension add "$EXT_PATH" --dev
+      specify extension add "$EXT_PATH" --dev || exit 1
+      # The settings that save-detach-config saved go back over the template.
+      sh "$SOURCE/scripts/spex-extension-config.sh" restore "$EXT"
 
   - id: install-ext-spex-teams
     type: shell
@@ -350,7 +357,9 @@ steps:
       # Always --dev: without it specify treats the path as a catalog name.
       # --dev copies the extension into the project, so a temporary source
       # can be deleted afterwards.
-      specify extension add "$EXT_PATH" --dev
+      specify extension add "$EXT_PATH" --dev || exit 1
+      # The settings that save-detach-config saved go back over the template.
+      sh "$SOURCE/scripts/spex-extension-config.sh" restore "$EXT"
 
   - id: install-ext-spex-collab
     type: shell
@@ -365,7 +374,9 @@ steps:
       # Always --dev: without it specify treats the path as a catalog name.
       # --dev copies the extension into the project, so a temporary source
       # can be deleted afterwards.
-      specify extension add "$EXT_PATH" --dev
+      specify extension add "$EXT_PATH" --dev || exit 1
+      # The settings that save-detach-config saved go back over the template.
+      sh "$SOURCE/scripts/spex-extension-config.sh" restore "$EXT"
 
   - id: install-ext-spex-detach
     type: shell
@@ -391,7 +402,7 @@ steps:
       # On failure, leave spex-detach as it was before this run: re-enable it
       # when it was enabled, so the next refresh does not take the declaration
       # for a legacy one and drop spex-detach from it (FR-023).
-      if ! sh "$SOURCE/scripts/spex-detach-config.sh" restore; then
+      if ! sh "$SOURCE/scripts/spex-extension-config.sh" restore "$EXT"; then
         if jq -e '.extensions["spex-detach"].enabled == true' .specify/extensions/.registry.before >/dev/null 2>&1; then
           specify extension enable "$EXT" >/dev/null 2>&1 || true
         fi

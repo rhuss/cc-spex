@@ -438,6 +438,13 @@ with spex-worktrees is refused, the enabled extensions and the stored selection
 stay as they were. When a single extension cannot be installed, `/spex:init`
 shows the error and fails, and no extension outside the selection stays enabled.
 
+Every setup and refresh keeps your extension settings:
+`spex-config.yml`, `deep-review-config.yml`, `collab-config.yml`,
+`teams-config.yml`, `worktree-config.yml` and `spex-detach-config.yml` under
+`.specify/extensions/` come back exactly as they were, for example with
+`copilot: false`. A file that you never changed follows the template of the new
+version.
+
 Every init run, including `/spex:init --refresh` and `--update`, also repairs
 Claude Code permission rules that earlier spex versions wrote. The legacy
 `Bash(*)`, `Read(*)`, `Edit(*)` and `Write(*)` allow rules in

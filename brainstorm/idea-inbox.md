@@ -211,15 +211,6 @@ _Review-related ideas (goal-alignment-skip-behavior, spec-completeness, platform
 
 > The token `codex-review-tool` in the Claude and OpenCode command maps is older than PR #60. What remains is the instruction to skip Codex when the setting is `false`. Let a token keep the content of its block, and test the adapted command, because `test_config_booleans.sh` reads only the neutral source.
 
-### refresh-resets-extension-config
-
-- **Source**: merge review
-- **Date**: 2026-12-23
-- **Reference**: 063-idea-inbox-hardening, PR #60
-- **Summary**: `/spex:init --refresh` reinstalls every extension and resets `spex-config.yml` and `deep-review-config.yml`. Only the spex-detach configuration is saved and restored.
-
-> A user who sets `copilot: false` loses the setting with the next refresh. Extend `spex-detach-config.sh` to all extension config files, or restore them from the backup that `specify extension remove` leaves in `.specify/extensions/.backup/`.
-
 ### ship-forwards-only-opt-outs
 
 - **Source**: merge review

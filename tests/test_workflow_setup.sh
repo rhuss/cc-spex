@@ -14,7 +14,7 @@ export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.excludesFile GIT_CONFIG_VALUE_0=
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 
-PARTS="basics temporary-source selection detach detach-failures git-refusal failed-extension no-executable-bits permissions codex-bootstrap failure-report"
+PARTS="basics temporary-source selection detach detach-failures settings-kept git-refusal failed-extension no-executable-bits permissions codex-bootstrap failure-report"
 for part in "$@"; do
   case "$part" in
     --list-parts) printf '%s\n' $PARTS; exit 0 ;;
@@ -466,6 +466,33 @@ jq -e '.extensions["spex-detach"].enabled == false' "$fails_registry" >/dev/null
   fail "detach restore failure (disabled): the failed run switched spex-detach on"
 [ "$(fails_hash "$fails_saved")" = "$user_hash" ] || fail "detach restore failure (disabled): the saved copy is not the user config"
 echo "PASS: a failed restore never switches a disabled spex-detach on and keeps the saved config"
+}
+
+# ===== Part: settings-kept =====
+part_settings_kept() {
+# --- A refresh keeps the settings of every extension ------------------------
+#
+# Both ways to refresh: the setup workflow and `spex-init.sh --refresh`.
+kept="$(new_project settings-kept)"
+kept_core="$kept/.specify/extensions/spex/spex-config.yml"
+kept_review="$kept/.specify/extensions/spex-deep-review/deep-review-config.yml"
+run_case "settings setup" "$kept" -i integration=claude -i extensions=recommended -i security=safe
+printf 'implement:\n  test_between_tasks: false\n' > "$kept_core"
+yq -i '.external_tools.codex = false | .external_tools.copilot = false' "$kept_review"
+kept_hash() { cat "$kept_core" "$kept_review" | shasum -a 256; }
+kept_before="$(kept_hash)"
+
+run_case "settings after the workflow" "$kept"
+[ "$(kept_hash)" = "$kept_before" ] || fail "settings after the workflow: $(cat "$kept_core" "$kept_review")"
+echo "PASS: the setup workflow keeps spex-config.yml and deep-review-config.yml with values set to false"
+
+kept_rc=0
+kept_out="$(cd "$kept" && CLAUDECODE=1 bash "$SRC/scripts/spex-init.sh" --refresh 2>&1 </dev/null)" || kept_rc=$?
+[ "$kept_rc" = 3 ] || fail "settings after --refresh: exit $kept_rc: $kept_out"
+[ "$(kept_hash)" = "$kept_before" ] || fail "settings after --refresh: $(cat "$kept_core" "$kept_review")"
+[ "$(yq '.external_tools.codex' "$kept_review")" = false ] || fail "settings after --refresh: codex is not false"
+[ -z "$(find "$kept/.specify" -maxdepth 1 -name '.spex-*saved*')" ] || fail "settings after --refresh: a saved copy is left"
+echo "PASS: spex-init.sh --refresh keeps spex-config.yml and deep-review-config.yml with values set to false"
 }
 
 # ===== Part: git-refusal =====
