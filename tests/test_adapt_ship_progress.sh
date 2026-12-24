@@ -206,6 +206,30 @@ assert_contains "fail before progress" '"$SHIP_STATE" fail' "$OC_SEC"
 assert_not_contains "no update_plan" "update_plan" "$OC_SHIP"
 assert_not_contains "no raw marker" "{harness:ship-progress}" "$OC_SHIP"
 
+# OpenCode has no skill directories: spec-kit writes the commands as flat files
+# next to the user's own ones.
+echo "Test: OpenCode generated command adaptation"
+FLAT="$TMP/opencode-commands"
+mkdir -p "$FLAT"
+cp "$EXTENSIONS/$SHIP_REL" "$FLAT/speckit.spex.ship.md"
+printf '%s' 'About {harness:spawn-worker}, without a trailing newline' > "$FLAT/mine.md"
+cp "$FLAT/mine.md" "$TMP/mine-original"
+"$ADAPT" opencode "$FLAT" "$ADAPTERS" >/dev/null 2>&1
+assert_contains "generated command has the OpenCode section" "### Progress Reporting (OpenCode)" "$FLAT/speckit.spex.ship.md"
+assert_not_contains "generated command has no raw markers" '{harness:' "$FLAT/speckit.spex.ship.md"
+if cmp -s "$TMP/mine-original" "$FLAT/mine.md"; then pass "the user's command is left untouched"; else fail "the user's command was changed"; fi
+
+# Without a text the marker becomes a note that the feature is not supported.
+# That is meant for one case only: Codex does not review its own work.
+echo "Test: every marker of the commands has a text for every harness"
+grep -rhoE '\{harness:[a-z][a-z0-9-]*\}' "$EXTENSIONS"/*/commands | sed 's/{harness://;s/}//' | sort -u > "$TMP/used-keys"
+for name in claude codex opencode; do
+  jq -r '.tokens | keys[]' "$ADAPTERS/$name/command-map.json" | sort -u > "$TMP/known-keys"
+  missing=$(comm -23 "$TMP/used-keys" "$TMP/known-keys" | tr '\n' ' ')
+  [ "$name" != codex ] || missing="${missing%codex-review-tool }"
+  if [ -z "$missing" ]; then pass "$name"; else fail "$name has no text for: $missing"; fi
+done
+
 # --- (e) The expanded sections stay byte-identical (spec 063 FR-024) ---
 # The fixtures hold the sections as they were before the common text moved to
 # shared-fragments.json. After a wanted change of the text, record them again:

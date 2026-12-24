@@ -8,7 +8,7 @@
 #   list    Print the project's harnesses, one per line, the primary one first.
 #   init    Run `specify init` for each of them, the primary one last, so it
 #           ends up as spec-kit's default integration.
-#   render  Render the extension skills of every installed harness and replace
+#   render  Render the extension commands of every installed harness and replace
 #           the {harness:...} markers with that harness's own text. Run it
 #           after the extensions were installed, enabled or disabled.
 #
@@ -127,11 +127,13 @@ do_init() {
   fi
 }
 
-skills_dir() {
+# Where spec-kit renders the extension commands. OpenCode gets flat command
+# files, the others skills.
+rendered_dir() {
   case "$1" in
     claude) echo .claude/skills ;;
     codex) echo .agents/skills ;;
-    opencode) echo .opencode/skills ;;
+    opencode) echo .opencode/commands ;;
   esac
 }
 
@@ -170,10 +172,10 @@ do_render() {
   fi
 
   for name in $SECONDARY; do
-    adapt "$name" "$(skills_dir "$name")" ||
-      echo "WARNING: could not adapt the $name skills" >&2
+    adapt "$name" "$(rendered_dir "$name")" ||
+      echo "WARNING: could not adapt the $name commands" >&2
   done
-  adapt "$PRIMARY" .specify/extensions && adapt "$PRIMARY" "$(skills_dir "$PRIMARY")"
+  adapt "$PRIMARY" .specify/extensions && adapt "$PRIMARY" "$(rendered_dir "$PRIMARY")"
 }
 
 "do_$ACTION"

@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Setup keeps your `AGENTS.md`.** Setup for OpenCode replaced the whole file with the spex guidance, and so did `/spex:init --refresh` and `--update` when they ran in Codex or OpenCode. The guidance is now a marked block, as `$cc-spex-init` already wrote it for Codex, and everything around the block stays as it is. A file that an earlier version wrote is converted when its spex text was not edited. Content that was already overwritten has to come back from git.
 
+- **OpenCode commands have no raw placeholders.** 18 files in `.opencode/commands` kept markers such as `{harness:spawn-worker}`, because setup looked for OpenCode skills, which do not exist, and most markers had no text for OpenCode. The commands now name the `question` tool and subagents, and ship reports its progress there. Run the setup again to replace the files.
+
 ## [6.5.0] - 2026-12-24
 
 ### Added

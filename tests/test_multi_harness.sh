@@ -147,17 +147,26 @@ scenario_codex_only() {
   check "Claude is not added" no_skills .claude/skills
 }
 
+opencode_commands_ok() {
+  check "OpenCode has the ship command" test -f .opencode/commands/speckit.spex.ship.md
+  check "OpenCode commands have no markers" no_markers .opencode/commands
+  check "OpenCode ship command is the OpenCode version" \
+    grep -qF 'Progress Reporting (OpenCode)' .opencode/commands/speckit.spex.ship.md
+}
+
 # OpenCode reads its commands from .opencode/commands and its guidance from
 # AGENTS.md, which can already hold the project's own text.
-scenario_opencode_keeps_agents_md() {
+scenario_opencode() {
   printf '# Team rules\n' > AGENTS.md
   opencode_setup
   check "setup keeps the project's guidance" [ "$(head -1 AGENTS.md)" = "# Team rules" ]
   check "setup adds the spex guidance" grep -q '^# spex: Spec-Driven' AGENTS.md
+  opencode_commands_ok
   cp AGENTS.md agents.before
   RC=0; OUT="$(bash "$INIT" --refresh 2>&1)" || RC=$?
   check "refresh exits 3" [ "$RC" = 3 ]
   check "refresh leaves AGENTS.md as it is" cmp -s AGENTS.md agents.before
+  opencode_commands_ok
 }
 
 scenario_codex_refresh_keeps_agents_md() {
@@ -169,7 +178,7 @@ scenario_codex_refresh_keeps_agents_md() {
   check "refresh leaves AGENTS.md as it is" cmp -s AGENTS.md agents.before
 }
 
-SCENARIOS="codex_then_claude_refresh repairs_damaged_project codex_then_claude_init claude_then_codex_setup claude_only codex_only opencode_keeps_agents_md codex_refresh_keeps_agents_md"
+SCENARIOS="codex_then_claude_refresh repairs_damaged_project codex_then_claude_init claude_then_codex_setup claude_only codex_only opencode codex_refresh_keeps_agents_md"
 for s in $SCENARIOS; do
   (
     mkdir -p "$SCRATCH/$s" && cd "$SCRATCH/$s" && git init -q .

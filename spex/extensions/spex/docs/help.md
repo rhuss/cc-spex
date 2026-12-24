@@ -444,7 +444,7 @@ MULTI-AGENT SUPPORT
     Mapping tables (v2.0.0 schema, "tokens" object):
       spex/scripts/adapters/claude/command-map.json   (full)
       spex/scripts/adapters/codex/command-map.json    (proof-of-concept)
-      spex/scripts/adapters/opencode/command-map.json  (stub)
+      spex/scripts/adapters/opencode/command-map.json  (full)
 
     Preview changes:
       ./spex/scripts/spex-adapt-commands.sh --dry-run claude .specify/extensions spex/scripts/adapters

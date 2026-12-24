@@ -5,7 +5,8 @@
 #
 # Arguments:
 #   harness      - claude | codex | opencode | generic
-#   commands-dir - installed .specify/extensions/ or generated skills directory
+#   commands-dir - installed .specify/extensions/, generated skills directory, or
+#                  .opencode/commands (flat speckit.*.md files)
 #   adapters-dir - path to spex/scripts/adapters/ source directory
 #
 # Behavior:
@@ -84,12 +85,12 @@ done
 file_count=0
 changed_count=0
 
-for cmd_file in "$COMMANDS_DIR"/*/commands/*.md "$COMMANDS_DIR"/*/SKILL.md; do
+for cmd_file in "$COMMANDS_DIR"/*/commands/*.md "$COMMANDS_DIR"/*/SKILL.md "$COMMANDS_DIR"/speckit.*.md; do
   [ -f "$cmd_file" ] || continue
-  # A harness skill directory can also contain user/plugin skills. Leave
-  # marker-free skills byte-identical, including read-only files.
+  # A harness directory can also contain user/plugin skills and commands.
+  # Leave marker-free files byte-identical, including read-only ones.
   case "$cmd_file" in
-    */SKILL.md) grep -qE '\{/?harness:[a-z][a-z0-9-]*\}' "$cmd_file" || continue ;;
+    */SKILL.md|"$COMMANDS_DIR"/speckit.*) grep -qE '\{/?harness:[a-z][a-z0-9-]*\}' "$cmd_file" || continue ;;
   esac
   file_count=$((file_count + 1))
 
@@ -215,7 +216,7 @@ for cmd_file in "$COMMANDS_DIR"/*/commands/*.md "$COMMANDS_DIR"/*/SKILL.md; do
 done
 
 # Phase 3: Post-adaptation validation - scan for leftover markers
-for cmd_file in "$COMMANDS_DIR"/*/commands/*.md "$COMMANDS_DIR"/*/SKILL.md; do
+for cmd_file in "$COMMANDS_DIR"/*/commands/*.md "$COMMANDS_DIR"/*/SKILL.md "$COMMANDS_DIR"/speckit.*.md; do
   [ -f "$cmd_file" ] || continue
   rel_path="${cmd_file#"$COMMANDS_DIR"/}"
   dest="$TMPDIR_WORK/$rel_path"
@@ -230,7 +231,7 @@ for cmd_file in "$COMMANDS_DIR"/*/commands/*.md "$COMMANDS_DIR"/*/SKILL.md; do
 done
 
 if [ "$DRY_RUN" = true ]; then
-  for cmd_file in "$COMMANDS_DIR"/*/commands/*.md "$COMMANDS_DIR"/*/SKILL.md; do
+  for cmd_file in "$COMMANDS_DIR"/*/commands/*.md "$COMMANDS_DIR"/*/SKILL.md "$COMMANDS_DIR"/speckit.*.md; do
     [ -f "$cmd_file" ] || continue
     rel_path="${cmd_file#"$COMMANDS_DIR"/}"
     dest="$TMPDIR_WORK/$rel_path"
@@ -244,7 +245,7 @@ if [ "$DRY_RUN" = true ]; then
 fi
 
 # Copy transformed files into place (re-running setup restores neutral state on failure)
-for cmd_file in "$COMMANDS_DIR"/*/commands/*.md "$COMMANDS_DIR"/*/SKILL.md; do
+for cmd_file in "$COMMANDS_DIR"/*/commands/*.md "$COMMANDS_DIR"/*/SKILL.md "$COMMANDS_DIR"/speckit.*.md; do
   [ -f "$cmd_file" ] || continue
   rel_path="${cmd_file#"$COMMANDS_DIR"/}"
   dest="$TMPDIR_WORK/$rel_path"
