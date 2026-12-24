@@ -255,7 +255,8 @@ def derive_status(results, presented):
         return "failed"
     if any(r == "pending" for r in results):
         return "in_progress"
-    return "passed"
+    # Skipped steps alone prove nothing: the feature is as untried as a draft
+    return "passed" if "passed" in results else "drafted"
 
 
 def status_line_text(fm):
@@ -594,9 +595,12 @@ def build_show(arg, use_git):
         steps[k] = results.count(k)
     drafted_at = fm.get("drafted_at") or None
     tested_at = fm.get("tested_at") or None
+    status = fm["status"]
+    if status == "passed" and not steps["passed"]:
+        status = "drafted"  # recorded up to 6.5.0, see derive_status()
     result = {
         "exists": True, "path": runbook, "readable": True,
-        "status": fm["status"], "mode": fm["mode"], "steps": steps,
+        "status": status, "mode": fm["mode"], "steps": steps,
         "drafted_at": drafted_at, "tested_at": tested_at,
         "current": None, "changed_since_draft": None, "changed_files": [],
         "changed_files_note": None, "not_testable": False,

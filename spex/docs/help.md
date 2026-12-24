@@ -318,7 +318,7 @@ CLOSING OUT A FEATURE (after review passes)
   commit and for which feature that pass was recorded). It then checks the walkthrough
   gate (runs it if needed, skips if already completed at current commit;
   a drafted runbook can also be skipped and marked done, recording every
-  step as skipped),
+  step as skipped, which does not count as passed),
   squashes all commits into one with a conventional commit message, and
   merges to main with worktree cleanup, or keeps the branch.
   Use --no-verify to skip verification and --no-walkthrough to skip the

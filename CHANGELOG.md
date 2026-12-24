@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The printed repair command runs.** The warning about a worktree without the spex setup told you to run `sh .../spex-worktree.sh repair`. The script needs bash, so this stopped with a syntax error on macOS. The warning and the documentation now say `bash`.
 
+- **A walkthrough with only skipped steps does not count as passed.** When every step of a runbook was skipped, its status was `passed`, the status line showed `WT ✓`, and finish reported a passed walkthrough. Its status is now `drafted` (`WT ◌ 0/N`), so verify reminds you and the walkthrough offers to run it. Finish says that no step was tried and goes on; it asks again only when the code has changed. A runbook that an earlier version recorded as passed is read the same way. One passed step is still enough when others were skipped.
+
 ## [6.5.0] - 2026-12-24
 
 ### Added

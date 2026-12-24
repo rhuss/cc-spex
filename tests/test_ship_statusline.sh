@@ -631,6 +631,14 @@ rb_write "$RB_FILE" drafted 5 pending,pending,pending,pending,pending
 rb_run "$FLOW_STATE"
 assert_equals "RUNBOOK.md comes first" "$FLOW_LINE WT ◌ 0/5" "$RB_OUT"
 
+echo "Test: skipped steps alone are not a pass"
+rb_write "$RB_FILE" drafted 2 skipped,skipped
+rb_run "$FLOW_STATE"
+assert_equals "every step skipped" "$FLOW_LINE WT ◌ 0/2" "$RB_OUT"
+rb_write "$RB_FILE" passed 2 skipped,skipped # as an earlier version recorded it
+rb_run "$FLOW_STATE"
+assert_equals "every step skipped, recorded as passed" "$FLOW_LINE WT ◌ 0/2" "$RB_OUT"
+
 echo "Test: a tampered runbook hides only the walkthrough segment"
 EVIL="a[\$(touch $RB_DIR/owned)]"
 rb_hidden() { # <description> <steps_total> <step_results>

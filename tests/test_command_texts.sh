@@ -166,6 +166,29 @@ assert_eq "worktree prepared for a longer name" "no" "$(prepared_for my-top)"
 assert_has "it does not stop at the worktree check" "$ENSURE_2" "Skip Step 3 and continue with Step 4"
 assert_has "adopt explains the case" "$(section "$MANAGE" "## Action: Adopt")" "prepared for exactly this branch name"
 
+echo "=== A walkthrough with only skipped steps is not a pass ==="
+FINISH="$EXT/spex/commands/speckit.spex.finish.md"
+RB_WORK="$WORK/runbook"
+mkdir -p "$RB_WORK/specs/001-x" "$RB_WORK/spex"
+ln -s "$REPO_ROOT/spex/scripts" "$RB_WORK/spex/scripts"
+git -C "$RB_WORK" init -q
+printf '# Try it\n' > "$RB_WORK/specs/001-x/RUNBOOK.md"
+RB_STATUS="$REPO_ROOT/spex/scripts/spex-runbook-status.sh"
+(cd "$RB_WORK" && "$RB_STATUS" init specs/001-x/RUNBOOK.md --feature 001-x --mode light --steps 2)
+finish_reads() { # prints "<status> <all skipped>" as finish sees them
+  (cd "$RB_WORK" && FEATURE_DIR=specs/001-x bash -c "$(section "$FINISH" "### Step 2: Read runbook status" | code_block)
+echo \"\$WT_STATUS \${WT_ALL_SKIPPED:-unset}\"" 2>&1)
+}
+assert_eq "finish: a new draft" "drafted false" "$(finish_reads)"
+SKIP_BLOCK=$(section "$FINISH" "### Step 3: Apply the finish gate (FR-033, FR-033a)" | code_block)
+(cd "$RB_WORK" && STATUS="$RB_STATUS" SHOW="$("$RB_STATUS" show specs/001-x)" bash -c "$SKIP_BLOCK")
+assert_eq "finish: skipped and marked done" "drafted true" "$(finish_reads)"
+assert_has "finish has a row for it" "$(cat "$FINISH")" '| `drafted`, every step skipped, `current: true` |'
+VERIFY_WT=$(section "$EXT/spex-gates/commands/speckit.spex-gates.verify.md" "### 0a. Walkthrough Reminder" | code_block)
+assert_eq "verify still reminds" "drafted" \
+  "$(cd "$RB_WORK" && FEATURE_DIR=specs/001-x bash -c "$VERIFY_WT
+echo \"\$WT_STATUS\"" 2>&1)"
+
 echo "=== Nested reviews are skipped, real ones never (063 FR-019, FR-020) ==="
 EVOLVE="$EXT/spex/commands/speckit.spex.evolve.md"
 SHIP="$EXT/spex/commands/speckit.spex.ship.md"

@@ -424,7 +424,8 @@ correction in that step's `**Result:**` (FR-026).
 3. Run the final check: `"$CHECK" "$RUNBOOK"`, and fix anything it reports.
 4. Give the closing summary in the chat: the status, the step tally against the
    total (for example `8 steps: 6 passed, 1 failed, 1 skipped`), and the runbook
-   path.
+   path. When every step was skipped, the status is `drafted` again. Say that the
+   feature was not tried, never that the walkthrough passed.
 
 ### Commit offer (FR-030a)
 

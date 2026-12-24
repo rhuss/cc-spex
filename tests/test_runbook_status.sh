@@ -168,6 +168,28 @@ assert_eq "step prints status json" "in_progress" "$(echo "$STEP_OUT" | jq -r .s
 assert_eq "passed when all passed or skipped" "passed" "$("$STATUS" show specs/054-x | jq -r .status)"
 cleanup
 
+# ─── Test: a run without a single passed step ───
+echo "=== Test: skipped steps alone are not a pass ==="
+setup_test_repo
+mkdir -p specs/054-x
+printf '# Try it: Thing\n\nbody\n' > specs/054-x/RUNBOOK.md
+"$STATUS" init specs/054-x/RUNBOOK.md --feature 054-x --mode light --steps 2
+"$STATUS" step specs/054-x/RUNBOOK.md 1 skipped >/dev/null
+assert_eq "in_progress while a step is open" "in_progress" "$("$STATUS" show specs/054-x | jq -r .status)"
+STEP_OUT=$("$STATUS" step specs/054-x/RUNBOOK.md 2 skipped)
+assert_eq "drafted when every step was skipped" "drafted" "$(echo "$STEP_OUT" | jq -r .status)"
+assert_eq "show agrees" "drafted 2" "$("$STATUS" show specs/054-x | jq -r '"\(.status) \(.steps.skipped)"')"
+assert_eq "list agrees" "drafted" "$("$STATUS" list specs | jq -r '.[0].status')"
+assert_contains "the status line names the skipped steps" "Status:** drafted · 2 of 2 steps (2 skipped)" "$(cat specs/054-x/RUNBOOK.md)"
+"$STATUS" step specs/054-x/RUNBOOK.md 2 passed >/dev/null
+assert_eq "one passed step is enough" "passed" "$("$STATUS" show specs/054-x | jq -r .status)"
+"$STATUS" step specs/054-x/RUNBOOK.md 2 skipped >/dev/null
+sed 's/^status: drafted$/status: passed/' specs/054-x/RUNBOOK.md > old.md && mv old.md specs/054-x/RUNBOOK.md
+assert_eq "a runbook that an earlier version recorded as passed" "drafted" "$("$STATUS" show specs/054-x | jq -r .status)"
+"$STATUS" steps specs/054-x/RUNBOOK.md 0 >/dev/null
+assert_eq "no steps left: nothing passed" "drafted" "$("$STATUS" show specs/054-x | jq -r .status)"
+cleanup
+
 # ─── Test: steps extend and truncate ───
 echo "=== Test: steps extend and truncate ==="
 setup_test_repo
