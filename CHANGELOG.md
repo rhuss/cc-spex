@@ -15,11 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A new worktree works in Codex.** spex copied only `.specify/` and `.claude/` into it, so a Codex session started there had no `$speckit-*` skills and no project permissions. Worktrees created by specify, ship or adopt, and those fixed with `repair`, now also get `.agents/` and `.codex/`. For an existing worktree, run `$cc-spex-init --refresh` in it.
 
+- **The printed repair command runs.** The warning about a worktree without the spex setup told you to run `sh .../spex-worktree.sh repair`. The script needs bash, so this stopped with a syntax error on macOS. The warning and the documentation now say `bash`.
+
 ## [6.5.0] - 2026-12-24
 
 ### Added
 
-- **Repair the spex setup in a manually created worktree.** A worktree created outside spex (for example with plain `git worktree add`) silently lacks the gitignored setup: no spex hooks fire, the status line is missing, and specs resolve from the bundled templates instead of the project's. The context hook now warns on every prompt when the tracked `.specify/spex.json` declares extensions but `.specify/extensions.yml` is missing, and names the fix: `speckit-spex-worktrees manage repair` inside a linked worktree (or the direct script invocation `sh <plugin>/scripts/spex-worktree.sh repair` when the extension command is missing), `/spex:init` in a plain clone. The new `repair` action copies the setup from the main checkout; it never overwrites an existing local setup, never moves state files, never writes the prepared marker, and preserves the worktree's own `.specify/feature.json` ([#74](https://github.com/rhuss/cc-spex/issues/74)).
+- **Repair the spex setup in a manually created worktree.** A worktree created outside spex (for example with plain `git worktree add`) silently lacks the gitignored setup: no spex hooks fire, the status line is missing, and specs resolve from the bundled templates instead of the project's. The context hook now warns on every prompt when the tracked `.specify/spex.json` declares extensions but `.specify/extensions.yml` is missing, and names the fix: `speckit-spex-worktrees manage repair` inside a linked worktree (or the direct script invocation `bash <plugin>/scripts/spex-worktree.sh repair` when the extension command is missing), `/spex:init` in a plain clone. The new `repair` action copies the setup from the main checkout; it never overwrites an existing local setup, never moves state files, never writes the prepared marker, and preserves the worktree's own `.specify/feature.json` ([#74](https://github.com/rhuss/cc-spex/issues/74)).
 
 - **`make test` runs every safe suite.** It finds the suites by name, runs them one at a time (`JOBS=N` runs several at once), lists the failed ones at the end, and is part of `make release`. The suite that uninstalls the real plugin is left out. `tests/test_workflow_setup.sh` can run in parts (`--list-parts`).
 

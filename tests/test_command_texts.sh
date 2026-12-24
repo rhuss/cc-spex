@@ -55,6 +55,10 @@ line_of() { # file needle
   awk -v t="$2" 'index($0, t) { print NR; exit }' "$1"
 }
 
+echo "=== spex-worktree.sh needs bash, no text calls it with sh ==="
+assert_eq "no call with sh" "" \
+  "$(grep -rnE '(^|[^a-z])sh [^ ]*spex-worktree\.sh' "$REPO_ROOT/spex" "$REPO_ROOT/README.md" || true)"
+
 echo "=== Command files start with frontmatter ==="
 for f in "$EXT"/*/commands/*.md; do
   if awk 'NR == 1 && $0 != "---" { exit } NR > 1 && $0 == "---" { ok = 1; exit } END { exit !ok }' "$f"; then

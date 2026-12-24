@@ -85,6 +85,17 @@ class ContextHookWarningTest(unittest.TestCase):
         self.assertIn("manage repair", ctx)
         self.assertIn("scripts/spex-worktree.sh", ctx)
 
+    def test_printed_repair_command_works(self):
+        """spex-worktree.sh needs bash: sh is dash on Linux and bash in POSIX
+        mode on macOS, and neither can parse it."""
+        wt = self._broken_worktree()
+        ctx = self._context("hello", wt)
+        command = ctx.split("Or directly: ", 1)[1].splitlines()[0]
+        result = subprocess.run(command, shell=True, cwd=wt, capture_output=True, text=True)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("WORKTREE_REPAIRED", result.stdout)
+        self.assertEqual("", self._context("hello", wt))
+
     def test_warns_in_plain_clone_naming_init(self):
         ctx = self._context("hello", self.repo)
         self.assertIn("<spex-warning>", ctx)

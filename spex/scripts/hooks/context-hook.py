@@ -105,7 +105,7 @@ def detect_uninitialized_checkout(cwd: Path, plugin_root: Path) -> str:
         script = plugin_root / 'scripts' / 'spex-worktree.sh'
         fix = (
             'Run: speckit.spex-worktrees manage repair\n'
-            f'Or directly: sh {script} repair'
+            f'Or directly: bash {script} repair'
         )
     else:
         fix = 'Run /spex:init instead.'
