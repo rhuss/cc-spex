@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.5.0] - 2026-12-24
+
 ### Added
 
 - **Repair the spex setup in a manually created worktree.** A worktree created outside spex (for example with plain `git worktree add`) silently lacks the gitignored setup: no spex hooks fire, the status line is missing, and specs resolve from the bundled templates instead of the project's. The context hook now warns on every prompt when the tracked `.specify/spex.json` declares extensions but `.specify/extensions.yml` is missing, and names the fix: `speckit-spex-worktrees manage repair` inside a linked worktree (or the direct script invocation `sh <plugin>/scripts/spex-worktree.sh repair` when the extension command is missing), `/spex:init` in a plain clone. The new `repair` action copies the setup from the main checkout; it never overwrites an existing local setup, never moves state files, never writes the prepared marker, and preserves the worktree's own `.specify/feature.json` ([#74](https://github.com/rhuss/cc-spex/issues/74)).
