@@ -253,10 +253,11 @@ display_path() {
 }
 
 # copy_config <src-root> <dst-root>: copy the gitignored configuration a
-# worktree needs. Per-session state files are excluded: only state that
-# belongs to the running specify is moved in (move_matching_state).
+# worktree needs: .specify/, and .claude/ (Claude Code) or .agents/ and .codex/
+# (Codex), whichever exist. Per-session state files are excluded: only state
+# that belongs to the running specify is moved in (move_matching_state).
 copy_config() {
-  local src="$1" dst="$2"
+  local src="$1" dst="$2" dir
   command -v rsync >/dev/null 2>&1 || { echo "ERROR: rsync is required to copy configuration" >&2; return 1; }
 
   if [ -d "$src/.specify" ]; then
@@ -264,24 +265,24 @@ copy_config() {
       --exclude='/.spex-state' --exclude='/.pr-triage-state.json' --exclude='/.*-state*' \
       "$src/.specify/" "$dst/.specify/" || return 1
   fi
-  if [ -d "$src/.claude" ]; then
-    rsync -a --exclude='/worktrees/' "$src/.claude/" "$dst/.claude/" || return 1
-  fi
+  for dir in .claude .agents .codex; do
+    [ -d "$src/$dir" ] || continue
+    rsync -a --exclude='/worktrees/' "$src/$dir/" "$dst/$dir/" || return 1
+  done
 
   # Only gitignored configuration comes from the source checkout. Tracked
-  # files under .specify/ and .claude/ go back to the worktree's own commit,
+  # files in these directories go back to the worktree's own commit,
   # so uncommitted edits in the main checkout (possibly another session's)
   # never reach the feature branch.
-  local dir
-  for dir in .specify .claude; do
+  for dir in .specify .claude .agents .codex; do
     if [ -n "$(git -C "$dst" ls-files -- "$dir" 2>/dev/null | head -1)" ]; then
       git -C "$dst" checkout -q -- "$dir" || return 1
     fi
   done
 
-  # Symlinks under .claude/ and .specify/ that point elsewhere inside the repo
-  # (for example .claude/skills -> ../.agents/skills/) dangle in a fresh
-  # worktree when their target is gitignored. Copy such targets.
+  # Symlinks in these directories that point elsewhere inside the repo (for
+  # example .claude/skills -> ../shared/skills/) dangle in a fresh worktree
+  # when their target is gitignored. Copy such targets.
   local link target rel
   while IFS= read -r link; do
     [ -n "$link" ] || continue
@@ -292,12 +293,12 @@ copy_config() {
       *) continue ;;
     esac
     case "$rel" in
-      .claude/*|.specify/*) continue ;;
+      .claude/*|.agents/*|.codex/*|.specify/*) continue ;;
     esac
     [ -e "$dst/$rel" ] && continue
     mkdir -p "$dst/$(dirname "$rel")" || return 1
     rsync -a "$target/" "$dst/$rel/" || return 1
-  done < <(cd "$src" && find .claude .specify -path '.claude/worktrees' -prune -o -type l -print 2>/dev/null || true)
+  done < <(cd "$src" && find .claude .agents .codex .specify -path '.claude/worktrees' -prune -o -type l -print 2>/dev/null || true)
   return 0
 }
 

@@ -114,8 +114,8 @@ spex-worktree.sh repair
 ## Configuration copied into the worktree (all subcommands that create one)
 
 - `.specify/` (rsync, excluding `.git` and per-session state files such as `.spex-state` and `.pr-triage-state.json`; only state that belongs to the running specify is moved in separately)
-- `.claude/` (rsync, excluding `worktrees/`)
-- Tracked files under `.specify/` and `.claude/` are then restored to the worktree's own commit, so uncommitted edits in the main checkout never reach the feature branch
-- Directories outside `.claude/` and `.specify/` that symlinks under them point to inside the repo, when the target is missing from the checkout
+- `.claude/`, `.agents/` and `.codex/`, whichever exist (rsync, excluding `worktrees/`)
+- Tracked files under these directories are then restored to the worktree's own commit, so uncommitted edits in the main checkout never reach the feature branch
+- Directories outside of them that symlinks under them point to inside the repo, when the target is missing from the checkout
 
 The base path comes from `worktrees.base_path` in `.specify/extensions/spex-worktrees/worktree-config.yml` (default `.claude/worktrees`). External base paths use the `<repo>@<branch>` directory name as today (`<repo>@.pending-<short-name>-<6 hex>` while the branch is not known).

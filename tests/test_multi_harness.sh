@@ -145,6 +145,14 @@ scenario_codex_only() {
   check "Codex has its skills" has_skills .agents/skills
   check "Codex skills have no markers" no_markers .agents/skills
   check "Claude is not added" no_skills .claude/skills
+  # A new worktree is ready for a Codex session of its own.
+  git -c user.name=Test -c user.email=test@example.invalid commit -q --allow-empty -m initial
+  .specify/extensions/spex-worktrees/scripts/spex-worktree.sh prepare --short-name demo > prepare.log 2>&1 || cat prepare.log
+  local worktree
+  worktree="$(sed -n '1s/.* path=\([^ ]*\).*/\1/p' prepare.log)"
+  check "a new worktree is prepared" [ -n "$worktree" ]
+  check "the worktree has the Codex skills" has_skills "$worktree/.agents/skills"
+  check "the worktree has the Codex text" ship_is "$worktree/.agents/skills" codex
 }
 
 opencode_commands_ok() {

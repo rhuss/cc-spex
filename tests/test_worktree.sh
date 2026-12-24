@@ -932,6 +932,25 @@ assert_eq "worktree clean" "" "$(git -C "$WT" status --porcelain)"
 assert_eq "main edit kept" "$STATUS_BEFORE" "$(main_status)"
 assert_file "untracked config still copied" "$WT/.specify/extensions/.registry"
 
+echo "Test: prepare copies the Codex setup like the Claude setup"
+make_repo
+printf '.agents/\n.codex/\n' >> "$REPO/.gitignore"
+mkdir -p "$REPO/.agents/skills/speckit-plan" "$REPO/.agents/skills/team" "$REPO/.codex"
+echo "plan skill" > "$REPO/.agents/skills/speckit-plan/SKILL.md"
+echo "team skill" > "$REPO/.agents/skills/team/SKILL.md"
+echo 'approval_policy = "on-request"' > "$REPO/.codex/config.toml"
+git -C "$REPO" add .gitignore
+git -C "$REPO" add -f .agents/skills/team/SKILL.md
+git -C "$REPO" commit -qm "track a team skill"
+echo "uncommitted edit" >> "$REPO/.agents/skills/team/SKILL.md"
+run_wt "$REPO" prepare --short-name x
+WT=$(status_field path)
+assert_eq "exit code" "0" "$RC"
+assert_file "Codex skill copied" "$WT/.agents/skills/speckit-plan/SKILL.md"
+assert_file "Codex configuration copied" "$WT/.codex/config.toml"
+assert_eq "tracked skill stays at the worktree's commit" "team skill" "$(cat "$WT/.agents/skills/team/SKILL.md")"
+assert_eq "worktree clean" "" "$(git -C "$WT" status --porcelain)"
+
 echo "Test: finalize handles a non-numeric branch from --branch"
 make_repo
 run_wt "$REPO" prepare --short-name login --branch feature/login
@@ -1254,6 +1273,8 @@ printf 'extensions-marker\n' > "$REPO/.specify/extensions.yml"
 mkdir -p "$REPO/.specify/templates" "$REPO/.claude"
 printf 'template-marker\n' > "$REPO/.specify/templates/spec-template.md"
 printf 'settings-marker\n' > "$REPO/.claude/settings.local.json"
+mkdir -p "$REPO/.agents/skills/speckit-plan"
+printf 'skill-marker\n' > "$REPO/.agents/skills/speckit-plan/SKILL.md"
 git -C "$REPO" worktree add -q "$TMPROOT/wt" -b 001-repair-test
 mkdir -p "$TMPROOT/wt/.specify"
 printf '{"feature_directory":"specs/001-repair-test"}' > "$TMPROOT/wt/.specify/feature.json"
@@ -1263,6 +1284,7 @@ assert_eq "status line" "WORKTREE_REPAIRED source=$REPO" "$(status_line)"
 assert_eq "extensions.yml copied" "extensions-marker" "$(cat "$TMPROOT/wt/.specify/extensions.yml")"
 assert_eq "template copied" "template-marker" "$(cat "$TMPROOT/wt/.specify/templates/spec-template.md")"
 assert_eq "settings copied" "settings-marker" "$(cat "$TMPROOT/wt/.claude/settings.local.json")"
+assert_file "Codex skill copied" "$TMPROOT/wt/.agents/skills/speckit-plan/SKILL.md"
 assert_eq "feature.json preserved" '{"feature_directory":"specs/001-repair-test"}' "$(cat "$TMPROOT/wt/.specify/feature.json")"
 assert_contains "session hint" "new session" "$OUT"
 WT_GIT_DIR=$(cd "$TMPROOT/wt" && cd "$(git rev-parse --git-dir)" && pwd -P)

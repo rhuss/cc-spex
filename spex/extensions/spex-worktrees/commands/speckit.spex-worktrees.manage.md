@@ -149,8 +149,8 @@ Otherwise (interactive), the session stays in the worktree, so `/speckit-clarify
 │ To open a new session in the worktree instead:              │
 │   cd <worktree-path> && claude                              │
 │                                                             │
-│ The main checkout was not switched. Config (.claude/ and    │
-│ .specify/) has been copied into the worktree.               │
+│ The main checkout was not switched. The spex and agent      │
+│ configuration has been copied into the worktree.            │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -164,7 +164,7 @@ Legacy path for a feature branch that is checked out in the main checkout (a fea
 "$WORKTREE_SCRIPT" adopt
 ```
 
-The script commits only the feature's spec directory to the feature branch (never `git add -u`, never `brainstorm/`), switches the main checkout back to the default branch, creates the worktree, copies `.specify/` and `.claude/` (plus in-repo symlink targets), and moves the flow state into the worktree.
+The script commits only the feature's spec directory to the feature branch (never `git add -u`, never `brainstorm/`), switches the main checkout back to the default branch, creates the worktree, copies `.specify/`, `.claude/`, `.agents/` and `.codex/` (plus in-repo symlink targets), and moves the flow state into the worktree.
 
 When a worktree was prepared for exactly this branch name, and the branch was then checked out in the main checkout by mistake, adopt takes the state back from the unused worktree, removes that worktree and creates a new one with the branch. The name of the branch does not matter in this case. If the prepared worktree has changes, adopt changes nothing and answers `WORKTREE_SKIPPED reason=prepared-worktree-exists`. Follow the `WARNING:` lines then.
 

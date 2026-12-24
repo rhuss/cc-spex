@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **OpenCode commands have no raw placeholders.** 18 files in `.opencode/commands` kept markers such as `{harness:spawn-worker}`, because setup looked for OpenCode skills, which do not exist, and most markers had no text for OpenCode. The commands now name the `question` tool and subagents, and ship reports its progress there. Run the setup again to replace the files.
 
+- **A new worktree works in Codex.** spex copied only `.specify/` and `.claude/` into it, so a Codex session started there had no `$speckit-*` skills and no project permissions. Worktrees created by specify, ship or adopt, and those fixed with `repair`, now also get `.agents/` and `.codex/`. For an existing worktree, run `$cc-spex-init --refresh` in it.
+
 ## [6.5.0] - 2026-12-24
 
 ### Added
