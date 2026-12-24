@@ -90,6 +90,7 @@ class ContextHookWarningTest(unittest.TestCase):
         mode on macOS, and neither can parse it."""
         wt = self._broken_worktree()
         ctx = self._context("hello", wt)
+        self.assertIn("Run: /speckit-spex-worktrees-manage repair\n", ctx)
         command = ctx.split("Or directly: ", 1)[1].splitlines()[0]
         result = subprocess.run(command, shell=True, cwd=wt, capture_output=True, text=True)
         self.assertEqual(0, result.returncode, result.stderr)
