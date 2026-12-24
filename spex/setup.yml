@@ -573,11 +573,13 @@ steps:
           type: shell
           run: |
             SOURCE="${SPEX_SOURCE:-$SPECKIT_WORKFLOW_DIR}"
-            TEMPLATE="$SOURCE/templates/agents-md/opencode.md"
-            if [ -f "$TEMPLATE" ]; then
-              cp "$TEMPLATE" AGENTS.md
-              echo "AGENTS.md generated for OpenCode" >&2
+            if ! RESULT=$(python3 "$SOURCE/scripts/configure-codex-project.py" --root "$(pwd)" \
+              --guidance-only opencode); then
+              printf '%s\n' "$RESULT" >&2
+              echo "ERROR: the OpenCode guidance could not be merged into AGENTS.md." >&2
+              exit 1
             fi
+            echo "OpenCode guidance merged into AGENTS.md" >&2
     default:
       - id: default-harness
         type: shell

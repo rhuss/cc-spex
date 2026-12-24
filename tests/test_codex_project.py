@@ -119,6 +119,83 @@ class CodexProjectTests(unittest.TestCase):
                 self.assertIn("refusing to override", result.stdout)
                 self.assertEqual(path.read_text(), configuration)
 
+    def merge_guidance(self, root, harness, expected=0):
+        """Merge only the AGENTS.md guidance of one harness."""
+        result = subprocess.run(
+            ["python3", str(TOOL), "--root", str(root), "--guidance-only", harness],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(result.returncode, expected, result.stderr or result.stdout)
+        return json.loads(result.stdout)
+
+    def test_opencode_guidance_keeps_user_content(self):
+        """OpenCode guidance is a managed block; text around it is the user's."""
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            path = root / "AGENTS.md"
+            path.write_text("# Team rules\n\nBe kind.\n")
+            self.merge_guidance(root, "opencode")
+            path.write_text(path.read_text() + "\n# More rules\n")
+            first = path.read_text()
+            self.merge_guidance(root, "opencode")
+            self.assertEqual(first, path.read_text())
+            self.assertTrue(first.startswith("# Team rules\n\nBe kind.\n"))
+            self.assertTrue(first.endswith("\n# More rules\n"))
+            self.assertEqual(1, first.count("# spex: Spec-Driven Development Plugin"))
+            self.assertFalse((root / ".codex").exists())
+
+    def test_codex_and_opencode_guidance_live_side_by_side(self):
+        """Each harness owns its own block."""
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            self.merge_guidance(root, "codex")
+            self.merge_guidance(root, "opencode")
+            both = (root / "AGENTS.md").read_text()
+            self.merge_guidance(root, "codex")
+            self.assertEqual(both, (root / "AGENTS.md").read_text())
+            self.assertIn("## Spex workflow in Codex", both)
+            self.assertIn("# spex: Spec-Driven Development Plugin", both)
+
+    def test_guidance_of_earlier_setups_is_replaced(self):
+        """Up to 6.5.0 setup wrote the OpenCode guidance without markers."""
+        current = (ROOT / "tests/fixtures/agents-md/opencode-6.5.0.md").read_text()
+        older = current.replace(
+            "(specify through review-code; finish or submit then verifies)",
+            "(specify through verify)",
+        )
+        self.assertNotEqual(current, older)
+        for text in (current, older):
+            with self.subTest(older=text is older), tempfile.TemporaryDirectory() as raw:
+                root = Path(raw)
+                path = root / "AGENTS.md"
+                path.write_text(text + "\n# Added by the team\n")
+                self.merge_guidance(root, "opencode")
+                merged = path.read_text()
+                self.assertEqual(1, merged.count("# spex: Spec-Driven Development Plugin"))
+                self.assertTrue(merged.startswith("<!-- >>> spex managed OpenCode guidance"))
+                self.assertTrue(merged.endswith("\n# Added by the team\n"))
+
+    def test_edited_guidance_of_earlier_setups_is_kept(self):
+        """A text that the user changed is not replaced."""
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            path = root / "AGENTS.md"
+            text = (ROOT / "tests/fixtures/agents-md/opencode-6.5.0.md").read_text()
+            edited = text.replace("## Worktrees\n", "## Worktrees\n\nOur own rule.\n")
+            path.write_text(edited)
+            self.merge_guidance(root, "opencode")
+            self.assertTrue(path.read_text().startswith(edited))
+
+    def test_malformed_opencode_block_is_refused(self):
+        """A damaged block is never guessed at."""
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            path = root / "AGENTS.md"
+            path.write_text("<!-- >>> spex managed OpenCode guidance >>>\nmine\n")
+            payload = self.merge_guidance(root, "opencode", expected=1)
+            self.assertEqual("refused", payload["status"])
+            self.assertTrue(path.read_text().endswith("mine\n"))
+
 
 if __name__ == "__main__":
     unittest.main()

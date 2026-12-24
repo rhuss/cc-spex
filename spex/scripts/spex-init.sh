@@ -382,6 +382,17 @@ harnesses() {
   sh "$(dirname "$0")/spex-harnesses.sh" "$@"
 }
 
+# --- Merge the guidance of a harness into the project's AGENTS.md ---
+# Only the block between the spex markers changes; the rest is the project's.
+merge_guidance() { # merge_guidance <harness> <display name>
+  local result
+  if result=$(python3 "$(dirname "$0")/configure-codex-project.py" --root "$(pwd)" --guidance-only "$1"); then
+    echo "  $2 guidance merged into AGENTS.md"
+  else
+    echo "  WARNING: AGENTS.md was left unchanged: $result" >&2
+  fi
+}
+
 # --- Install agent-specific adapter hooks ---
 install_agent_adapter() {
   local agent="${1:-claude}"
@@ -431,12 +442,7 @@ install_agent_adapter() {
       fi
       echo "  Codex adapter hooks installed to .codex/hooks.json"
 
-      # Install AGENTS.md from template if available
-      local agents_template="$plugin_root/templates/agents-md/codex.md"
-      if [ -f "$agents_template" ]; then
-        cp "$agents_template" AGENTS.md
-        echo "  AGENTS.md generated for Codex"
-      fi
+      merge_guidance codex Codex
       ;;
 
     opencode)
@@ -452,12 +458,7 @@ install_agent_adapter() {
         echo "  WARNING: OpenCode plugin not found at $opencode_plugin" >&2
       fi
 
-      # Install AGENTS.md from template if available
-      local agents_template="$plugin_root/templates/agents-md/opencode.md"
-      if [ -f "$agents_template" ]; then
-        cp "$agents_template" AGENTS.md
-        echo "  AGENTS.md generated for OpenCode"
-      fi
+      merge_guidance opencode OpenCode
       ;;
 
     claude|*)

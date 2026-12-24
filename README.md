@@ -317,7 +317,8 @@ The active harness adapter remains responsible for applying or safely degrading 
 request.
 
 Codex setup writes only sentinel-owned sections. It merges `$`-prefixed Spex
-skill guidance into `AGENTS.md`. Safe removes no user policy. Autonomous writes
+skill guidance into `AGENTS.md`. OpenCode setup merges its own section the same
+way; the rest of the file stays yours. Safe removes no user policy. Autonomous writes
 a named `spex-project` permission profile to `.codex/config.toml`, explicitly
 uses `approval_policy = "on-request"`, and routes boundary requests to
 `approvals_reviewer = "auto_review"`; its bounded profile permits the workspace,

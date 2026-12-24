@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
-"""Atomically configure Spex guidance and permissions for a Codex project."""
+"""Atomically configure Spex guidance and permissions for a Codex project.
+
+With --guidance-only it merges just the AGENTS.md block of one harness. OpenCode
+uses that too: AGENTS.md belongs to the project, and setup owns only its block.
+"""
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -15,8 +20,23 @@ import tempfile
 
 CONFIG_BEGIN = "# >>> spex managed Codex permissions >>>"
 CONFIG_END = "# <<< spex managed Codex permissions <<<"
-GUIDANCE_BEGIN = "<!-- >>> spex managed Codex guidance >>>"
-GUIDANCE_END = "<!-- <<< spex managed Codex guidance <<< -->"
+GUIDANCE_MARKERS = {
+    name: (
+        f"<!-- >>> spex managed {label} guidance >>>",
+        f"<!-- <<< spex managed {label} guidance <<< -->",
+    )
+    for name, label in (("codex", "Codex"), ("opencode", "OpenCode"))
+}
+# Up to 6.5.0 setup wrote the OpenCode guidance as the whole AGENTS.md, without
+# markers. These are the SHA-256 sums of the two texts it had.
+UNMARKED_GUIDANCE = re.compile(
+    r"^# spex: Spec-Driven Development Plugin$.*?^- `/speckit-implement` - Execute implementation$",
+    re.MULTILINE | re.DOTALL,
+)
+UNMARKED_GUIDANCE_SUMS = (
+    "c040562e8fdbf74c3ea982d37095f73d83abd20357a24aa719c9bdb2c095c6d6",
+    "a148e7466b953729b007af7edd1f644b7f599fdae1da5cd1fd4e566076bbff3c",
+)
 TOML_KEY_TOKEN = r'''(?:[A-Za-z0-9_-]+|"(?:\\["\\btnfr]|\\u[0-9A-Fa-f]{4}|\\U[0-9A-Fa-f]{8}|[^"\\])*"|'[^']*')'''
 ROOT_ASSIGNMENT = re.compile(r"^\s*(" + TOML_KEY_TOKEN + r")\s*=", re.MULTILINE)
 PROFILE_TABLE = re.compile(
@@ -191,11 +211,34 @@ def atomic_write(path, content):
         Path(temporary).unlink(missing_ok=True)
 
 
+def merge_guidance(existing, harness):
+    """Add or refresh the managed AGENTS.md block of one harness."""
+    template_path = (
+        Path(__file__).resolve().parent.parent / "templates" / "agents-md" / f"{harness}.md"
+    )
+    template = template_path.read_text(encoding="utf-8")
+    begin, end = GUIDANCE_MARKERS[harness]
+    if harness == "opencode" and begin not in existing:
+        match = UNMARKED_GUIDANCE.search(existing)
+        if match and hashlib.sha256(match.group().encode()).hexdigest() in UNMARKED_GUIDANCE_SUMS:
+            return existing[:match.start()] + template.rstrip() + existing[match.end():]
+    return replace_block(existing, begin, end, template)
+
+
+def configure_guidance(args):
+    """Apply only the AGENTS.md guidance of one harness."""
+    path = args.root / "AGENTS.md"
+    guidance = path.read_text(encoding="utf-8") if path.exists() else ""
+    updated = merge_guidance(guidance, args.guidance_only)
+    if updated != guidance:
+        atomic_write(path, updated)
+    return {"status": "configured", "guidance_changed": updated != guidance}
+
+
 def configure(args):
     """Apply the selected security mapping and managed Codex guidance."""
     config_path = args.root / ".codex" / "config.toml"
     agents_path = args.root / "AGENTS.md"
-    template_path = Path(__file__).resolve().parent.parent / "templates" / "agents-md" / "codex.md"
     config = config_path.read_text(encoding="utf-8") if config_path.exists() else ""
     guidance = agents_path.read_text(encoding="utf-8") if agents_path.exists() else ""
     block = permission_block(args.root, args.security)
@@ -204,8 +247,7 @@ def configure(args):
         if block
         else remove_block(config, CONFIG_BEGIN, CONFIG_END)
     )
-    template = template_path.read_text(encoding="utf-8")
-    updated_guidance = replace_block(guidance, GUIDANCE_BEGIN, GUIDANCE_END, template)
+    updated_guidance = merge_guidance(guidance, "codex")
     changes = []
     if updated_config != config:
         changes.append((config_path, updated_config))
@@ -230,10 +272,12 @@ def main():
     """Run the Codex project configurator."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", required=True, type=absolute_root)
-    parser.add_argument("--security", required=True, choices=("safe", "autonomous", "yolo"))
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--security", choices=("safe", "autonomous", "yolo"))
+    mode.add_argument("--guidance-only", choices=tuple(GUIDANCE_MARKERS))
     args = parser.parse_args()
     try:
-        payload = configure(args)
+        payload = configure_guidance(args) if args.guidance_only else configure(args)
     except (ConfigurationError, OSError, subprocess.SubprocessError) as error:
         payload = {"status": "refused", "error": str(error), "config_changed": False}
         json.dump(payload, sys.stdout, sort_keys=True)

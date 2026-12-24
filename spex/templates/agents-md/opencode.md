@@ -1,3 +1,7 @@
+<!-- >>> spex managed OpenCode guidance >>>
+This block is written by the spex setup, for OpenCode only. Keep project guidance outside it.
+-->
+
 # spex: Spec-Driven Development Plugin
 
 ## Workflow
@@ -62,3 +66,5 @@ git worktree remove ../<feature-name>
 - `/speckit-plan` - Create implementation plan
 - `/speckit-tasks` - Generate task breakdown
 - `/speckit-implement` - Execute implementation
+
+<!-- <<< spex managed OpenCode guidance <<< -->

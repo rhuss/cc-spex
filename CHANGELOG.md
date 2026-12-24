@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Setup keeps your `AGENTS.md`.** Setup for OpenCode replaced the whole file with the spex guidance, and so did `/spex:init --refresh` and `--update` when they ran in Codex or OpenCode. The guidance is now a marked block, as `$cc-spex-init` already wrote it for Codex, and everything around the block stays as it is. A file that an earlier version wrote is converted when its spex text was not edited. Content that was already overwritten has to come back from git.
+
 ## [6.5.0] - 2026-12-24
 
 ### Added

@@ -76,6 +76,10 @@ claude_setup() {
   SPEX_SOURCE="$SRC" specify workflow run "$SRC/setup.yml" \
     -i integration=claude -i extensions=recommended -i security=safe >setup.log 2>&1 || { cat setup.log; return 1; }
 }
+opencode_setup() {
+  SPEX_SOURCE="$SRC" specify workflow run "$SRC/setup.yml" \
+    -i integration=opencode -i extensions=recommended -i security=safe >setup.log 2>&1 || { cat setup.log; return 1; }
+}
 # as_claude [flag]: spex-init.sh as /spex:init runs it. Sets RC and OUT.
 as_claude() { RC=0; OUT="$(CLAUDECODE=1 bash "$INIT" "$@" 2>&1)" || RC=$?; }
 
@@ -143,7 +147,29 @@ scenario_codex_only() {
   check "Claude is not added" no_skills .claude/skills
 }
 
-SCENARIOS="codex_then_claude_refresh repairs_damaged_project codex_then_claude_init claude_then_codex_setup claude_only codex_only"
+# OpenCode reads its commands from .opencode/commands and its guidance from
+# AGENTS.md, which can already hold the project's own text.
+scenario_opencode_keeps_agents_md() {
+  printf '# Team rules\n' > AGENTS.md
+  opencode_setup
+  check "setup keeps the project's guidance" [ "$(head -1 AGENTS.md)" = "# Team rules" ]
+  check "setup adds the spex guidance" grep -q '^# spex: Spec-Driven' AGENTS.md
+  cp AGENTS.md agents.before
+  RC=0; OUT="$(bash "$INIT" --refresh 2>&1)" || RC=$?
+  check "refresh exits 3" [ "$RC" = 3 ]
+  check "refresh leaves AGENTS.md as it is" cmp -s AGENTS.md agents.before
+}
+
+scenario_codex_refresh_keeps_agents_md() {
+  codex_setup
+  printf '\n# My own guidance\n' >> AGENTS.md
+  cp AGENTS.md agents.before
+  RC=0; OUT="$(CODEX_SESSION_ID=test bash "$INIT" --refresh 2>&1)" || RC=$?
+  check "refresh exits 3" [ "$RC" = 3 ]
+  check "refresh leaves AGENTS.md as it is" cmp -s AGENTS.md agents.before
+}
+
+SCENARIOS="codex_then_claude_refresh repairs_damaged_project codex_then_claude_init claude_then_codex_setup claude_only codex_only opencode_keeps_agents_md codex_refresh_keeps_agents_md"
 for s in $SCENARIOS; do
   (
     mkdir -p "$SCRATCH/$s" && cd "$SCRATCH/$s" && git init -q .
