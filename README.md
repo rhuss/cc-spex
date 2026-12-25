@@ -447,6 +447,10 @@ with spex-worktrees is refused, the enabled extensions and the stored selection
 stay as they were. When a single extension cannot be installed, `/spex:init`
 shows the error and fails, and no extension outside the selection stays enabled.
 
+When `.specify/extensions.yml` was lost, setup also registers the hooks of an
+enabled `git` extension again, because they create the branch of a new feature.
+Hooks that you switched off or deleted in the file stay that way.
+
 Every setup and refresh keeps your extension settings:
 `spex-config.yml`, `deep-review-config.yml`, `collab-config.yml`,
 `teams-config.yml`, `worktree-config.yml` and `spex-detach-config.yml` under

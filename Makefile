@@ -69,6 +69,7 @@ test-codex-progress:
 test-worktree:
 	@tests/test_worktree.sh
 	@tests/test_init_worktrees_git.sh
+	@tests/test_ensure_git_extension.sh
 
 test-preserve-templates:
 	@tests/test_preserve_templates.sh

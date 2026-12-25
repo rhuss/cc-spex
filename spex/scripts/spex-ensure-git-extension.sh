@@ -1,5 +1,6 @@
 #!/bin/sh
-# spex-ensure-git-extension.sh - Make sure spex-worktrees has the git extension
+# spex-ensure-git-extension.sh - Make sure the git extension works: spex-worktrees
+# has it, and its hooks are registered
 #
 # Usage (from the project root):
 #   spex-ensure-git-extension.sh <comma-separated selection>
@@ -9,51 +10,102 @@
 # selection with spex-worktrees is refused when the git extension cannot be
 # enabled or added.
 #
+# spec-kit creates the branch of a new feature through a hook of the git
+# extension in .specify/extensions.yml. When that file is lost, the registry
+# still lists the extension as enabled, but no hook is left. The hooks of an
+# enabled git extension are then registered again, with or without
+# spex-worktrees. Hooks that the user switched off or deleted stay that way, and
+# without spex-worktrees a disabled or missing git extension stays as it is.
+#
 # Setup runs this once the selection is known and before it reinstalls or
 # changes any extension, so a refusal leaves the project as it was. The script
 # changes nothing but the git extension.
 #
-# Exit codes: 0 the selection has no spex-worktrees, or git is enabled
+# Exit codes: 0 nothing to do, or git is enabled and its hooks are registered
 #             1 refused, with the reason and the fixes on stderr
 #             2 usage error
 
 set -u
 
 REGISTRY=".specify/extensions/.registry"
+HOOKS=".specify/extensions.yml"
 
 if [ $# -ne 1 ]; then
   echo "Usage: spex-ensure-git-extension.sh <comma-separated selection>" >&2
   exit 2
 fi
 
-case ",$1," in
-  *,spex-worktrees,*) ;;
-  *) exit 0 ;;
-esac
+refuse_without_git() {
+  SPEX_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+  {
+    echo "ERROR: spex-worktrees requires the spec-kit git extension"
+    echo "The git extension creates the feature branch inside the worktree; without it the branch would be made in the main checkout."
+    echo "Setup stopped before it changed any extension or the stored selection."
+    echo "Fix it with one of:"
+    echo "  specify extension add git      (or: specify extension enable git), then run setup again (/spex:init or \$cc-spex-init)"
+    echo "  re-run setup with an extension selection that leaves out spex-worktrees, for example:"
+    echo "    specify workflow run \"$SPEX_ROOT/setup.yml\" -i extensions=spex-gates,spex-deep-review"
+    echo "    (Codex: \$cc-spex-init --extensions spex-gates,spex-deep-review)"
+    echo "  After a direct specify workflow run, sh \"$SPEX_ROOT/scripts/spex-setup-report.sh\" prints the extension changes and errors."
+  } >&2
+  exit 1
+}
 
 git_enabled() {
   jq -e '.extensions.git.enabled == true' "$REGISTRY" >/dev/null 2>&1
 }
 
-git_enabled && exit 0
+# hooks_unreadable: the file exists but is not valid YAML. spec-kit then starts
+# with an empty one. Needs a yq that can read YAML; without it, answers no.
+hooks_unreadable() {
+  [ -f "$HOOKS" ] && echo 'a: 1' | yq . >/dev/null 2>&1 && ! yq . "$HOOKS" >/dev/null 2>&1
+}
 
-# Enable it, or install the bundled git extension when it is missing.
-specify extension enable git >/dev/null 2>&1 || specify extension add git >/dev/null 2>&1 || true
-if git_enabled; then
-  echo "Enabled git extension (required by spex-worktrees for branch creation)" >&2
+# git_hooks_lost: extensions.yml knows nothing of the git extension. When its
+# hooks are gone but `installed` still lists it, the user deleted them.
+git_hooks_lost() {
+  [ -f "$HOOKS" ] || return 0
+  ! hooks_unreadable || return 0
+  ! awk '
+    /^[^ \t#-]/ { list = /^installed:/ }
+    list && /(^|[^A-Za-z0-9_-])git([^A-Za-z0-9_-]|$)/ { known = 1 }
+    /extension:[ \t]*["\047]?git["\047]?([ \t,}]|$)/ { known = 1 }
+    END { exit !known }' "$HOOKS"
+}
+
+# With spex-worktrees, enable the git extension, or install the bundled one when
+# it is missing.
+case ",$1," in
+  *,spex-worktrees,*)
+    if ! git_enabled; then
+      specify extension enable git >/dev/null 2>&1 || specify extension add git >/dev/null 2>&1 || true
+      if git_enabled; then
+        echo "Enabled git extension (required by spex-worktrees for branch creation)" >&2
+      else
+        refuse_without_git
+      fi
+    fi
+    ;;
+esac
+
+git_enabled && git_hooks_lost || exit 0
+
+if hooks_unreadable; then
+  cp "$HOOKS" "$HOOKS.broken" || exit 1
+  echo "NOTE: $HOOKS is not valid YAML and is written anew; the old file is kept as $HOOKS.broken" >&2
+fi
+# Only a reinstall registers the hooks. --force keeps the extension's settings.
+message=$(specify extension add git --force 2>&1) || true
+if git_enabled && ! git_hooks_lost; then
+  echo "NOTE: restored the hooks of the git extension, which were missing from $HOOKS" >&2
   exit 0
 fi
 
-SPEX_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 {
-  echo "ERROR: spex-worktrees requires the spec-kit git extension"
-  echo "The git extension creates the feature branch inside the worktree; without it the branch would be made in the main checkout."
-  echo "Setup stopped before it changed any extension or the stored selection."
-  echo "Fix it with one of:"
-  echo "  specify extension add git      (or: specify extension enable git), then run setup again (/spex:init or \$cc-spex-init)"
-  echo "  re-run setup with an extension selection that leaves out spex-worktrees, for example:"
-  echo "    specify workflow run \"$SPEX_ROOT/setup.yml\" -i extensions=spex-gates,spex-deep-review"
-  echo "    (Codex: \$cc-spex-init --extensions spex-gates,spex-deep-review)"
-  echo "  After a direct specify workflow run, sh \"$SPEX_ROOT/scripts/spex-setup-report.sh\" prints the extension changes and errors."
+  echo "ERROR: the hooks of the git extension are missing from $HOOKS and could not be restored"
+  echo "Without them, a new feature does not get its own branch."
+  [ -z "$message" ] || printf '%s\n' "$message" | sed 's/^/  /'
+  echo "Setup stopped before it changed any spex extension or the stored selection."
+  echo "Run specify extension add git --force, then run setup again (/spex:init or \$cc-spex-init)."
 } >&2
 exit 1

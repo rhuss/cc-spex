@@ -11,6 +11,8 @@
 #     (core templates with local edits copied to .specify/templates/overrides/)
 #   - the `Harnesses: ...` and `NOTE: ...` lines from init-project, when the
 #     project is set up for more than one agent harness
+#   - the messages about the `git` extension from enforce-git-extension: it was
+#     enabled for spex-worktrees, or its lost hooks were restored
 #   - the extension selection changes (`Enabled:` / `Disabled:` lines and the
 #     summary), the spex-detach stealth-mode lines (written, repaired,
 #     verified or still visible), the legacy spex-detach migration note, and
@@ -43,7 +45,7 @@ fi
 STATUS=$(jq -r '.status // empty' "$STATE" 2>/dev/null)
 REPORT=$(jq -r '
   . as $state
-  | ["preserve-templates", "init-project", "snapshot-registry", "selected-extensions", "selected-security", "apply-extensions", "claude-permissions", "migrate-permissions", "claude-statusline"] as $report
+  | ["preserve-templates", "init-project", "enforce-git-extension", "snapshot-registry", "selected-extensions", "selected-security", "apply-extensions", "claude-permissions", "migrate-permissions", "claude-statusline"] as $report
   | ( $report[] | ($state.step_results[.].output.stderr // empty) ),
     ( if ($state.status == "failed" or $state.status == "aborted")
       then

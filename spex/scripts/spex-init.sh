@@ -1006,11 +1006,11 @@ case "${1:-}" in
         fi
         exit 1
       fi
-      # The install output is discarded, except for the stealth-mode lines
-      # (written, repaired, verified, or the warning with its path lines),
-      # which must reach the user (FR-003, FR-004, FR-010).
+      # The install output is discarded, except for notes (repaired git hooks)
+      # and the stealth-mode lines (written, repaired, verified, or the warning
+      # with its path lines), which must reach the user (FR-003, FR-004, FR-010).
       printf '%s\n' "$_inst_out" | awk '
-        /^(Stealth mode:|Repaired stealth mode:)/ { print; w = 0; next }
+        /^(NOTE:|Stealth mode:|Repaired stealth mode:)/ { print; w = 0; next }
         /^WARNING: stealth mode/ { print; w = 1; next }
         w && /^  / { print; next }
         { w = 0 }' >&2

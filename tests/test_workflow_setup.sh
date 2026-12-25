@@ -14,7 +14,7 @@ export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.excludesFile GIT_CONFIG_VALUE_0=
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 
-PARTS="basics temporary-source selection detach detach-failures settings-kept git-refusal failed-extension no-executable-bits permissions codex-bootstrap failure-report"
+PARTS="basics temporary-source selection detach detach-failures settings-kept git-repair git-refusal failed-extension no-executable-bits permissions codex-bootstrap failure-report"
 for part in "$@"; do
   case "$part" in
     --list-parts) printf '%s\n' $PARTS; exit 0 ;;
@@ -493,6 +493,35 @@ kept_out="$(cd "$kept" && CLAUDECODE=1 bash "$SRC/scripts/spex-init.sh" --refres
 [ "$(yq '.external_tools.codex' "$kept_review")" = false ] || fail "settings after --refresh: codex is not false"
 [ -z "$(find "$kept/.specify" -maxdepth 1 -name '.spex-*saved*')" ] || fail "settings after --refresh: a saved copy is left"
 echo "PASS: spex-init.sh --refresh keeps spex-config.yml and deep-review-config.yml with values set to false"
+}
+
+# ===== Part: git-repair =====
+part_git_repair() {
+# --- Setup repairs a damaged registration of the git extension --------------
+#
+# The details are in test_ensure_git_extension.sh. Here: both ways to run setup
+# reach the repair, and its message reaches the user.
+repair="$(new_project git-repair)"
+repair_hook() {
+  yq '.hooks.before_specify[] | select(.extension == "git") | .command' "$repair/.specify/extensions.yml"
+}
+# repair_run <expected exit code> [flag]: spex-init.sh in the project, sets REPAIR_OUT
+repair_run() {
+  local expected="$1" rc=0
+  shift
+  REPAIR_OUT="$(cd "$repair" && CLAUDECODE=1 bash "$SRC/scripts/spex-init.sh" "$@" 2>&1 </dev/null)" || rc=$?
+  [ "$rc" = "$expected" ] || fail "git repair (spex-init.sh $*): exit $rc: $REPAIR_OUT"
+}
+run_case "git repair setup" "$repair" -i integration=claude -i extensions=recommended -i security=safe
+
+for repair_flag in "" --refresh; do
+  rm "$repair/.specify/extensions.yml"
+  repair_run "$([ -z "$repair_flag" ] && echo 0 || echo 3)" $repair_flag
+  [ "$(repair_hook)" = speckit.git.feature ] || fail "git repair ($repair_flag): no hook creates the branch of a new feature"
+  printf '%s' "$REPAIR_OUT" | grep -qF "NOTE: restored the hooks of the git extension" ||
+    fail "git repair ($repair_flag): the user is not told: $REPAIR_OUT"
+done
+echo "PASS: setup restores the git hooks after extensions.yml was lost, and says so"
 }
 
 # ===== Part: git-refusal =====

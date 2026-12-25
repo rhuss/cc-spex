@@ -92,6 +92,7 @@ case "$1 $2" in
   "extension add")
     if [ "$3" = "git" ]; then
       [ "$GIT_OK" = yes ] || exit 1
+      printf 'installed:\n- git\nhooks:\n  before_specify:\n  - extension: git\n    enabled: true\n' > .specify/extensions.yml
       set_enabled git true; exit 0
     fi
     id=$(basename "$3")
