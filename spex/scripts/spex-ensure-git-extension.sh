@@ -1,6 +1,6 @@
 #!/bin/sh
 # spex-ensure-git-extension.sh - Make sure the git extension works: spex-worktrees
-# has it, and its hooks are registered
+# has it, its files are there, and its hooks are registered
 #
 # Usage (from the project root):
 #   spex-ensure-git-extension.sh <comma-separated selection>
@@ -14,8 +14,10 @@
 # extension in .specify/extensions.yml. When that file is lost, the registry
 # still lists the extension as enabled, but no hook is left. The hooks of an
 # enabled git extension are then registered again, with or without
-# spex-worktrees. Hooks that the user switched off or deleted stay that way, and
-# without spex-worktrees a disabled or missing git extension stays as it is.
+# spex-worktrees. The same goes for its files, when the folder
+# .specify/extensions/git is lost. Hooks that the user switched off or deleted
+# stay that way, and without spex-worktrees a disabled or missing git extension
+# stays as it is.
 #
 # Installing the extension replaces its git-config.yml with the template when the
 # registry does not list it, and registers all of its hooks as switched on. The
@@ -25,7 +27,7 @@
 # changes any extension, so a refusal leaves the project as it was. The script
 # changes nothing but the git extension.
 #
-# Exit codes: 0 nothing to do, or git is enabled and its hooks are registered
+# Exit codes: 0 nothing to do, or git is enabled and complete
 #             1 refused, with the reason and the fixes on stderr
 #             2 usage error
 
@@ -33,6 +35,7 @@ set -u
 
 REGISTRY=".specify/extensions/.registry"
 HOOKS=".specify/extensions.yml"
+GIT_FOLDER=".specify/extensions/git"
 
 if [ $# -ne 1 ]; then
   echo "Usage: spex-ensure-git-extension.sh <comma-separated selection>" >&2
@@ -77,6 +80,10 @@ git_hooks_lost() {
     END { exit !known }' "$HOOKS"
 }
 
+git_files_lost() {
+  [ ! -f "$GIT_FOLDER/extension.yml" ]
+}
+
 # git_hooks_off: the git extension has hooks, and all are switched off. That is
 # what `specify extension disable git` leaves.
 git_hooks_off() {
@@ -100,7 +107,7 @@ add_git() {
   if hooks_unreadable; then
     cp "$HOOKS" "$HOOKS.broken" || exit 1
     echo "NOTE: $HOOKS is not valid YAML and is written anew; the old file is kept as $HOOKS.broken" >&2
-  elif ! git_hooks_lost && ! git_hooks_off; then
+  elif ! git_hooks_lost && { git_enabled || ! git_hooks_off; }; then
     kept_hooks=$(mktemp "$HOOKS.XXXXXX") && cp -p "$HOOKS" "$kept_hooks" || exit 1
   fi
   message=$(specify extension add git "$@" 2>&1) || true
@@ -131,17 +138,35 @@ case ",$1," in
     ;;
 esac
 
-git_enabled && git_hooks_lost || exit 0
+git_enabled || exit 0
+lost=""
+settings="are back to the defaults"
+if git_files_lost; then
+  lost="files"
+  # A saved copy is left by an interrupted run.
+  if [ -f "$GIT_FOLDER/git-config.yml" ] || [ -f .specify/.git-config.saved.yml ]; then
+    settings="are kept"
+  fi
+fi
+! git_hooks_lost || lost="${lost:+$lost and }hooks"
+[ -n "$lost" ] || exit 0
 
-# Only a reinstall registers the hooks.
+# Only a reinstall registers the hooks and brings the files back.
 add_git --force
-if git_enabled && ! git_hooks_lost; then
-  echo "NOTE: restored the hooks of the git extension, which were missing from $HOOKS" >&2
+if git_enabled && ! git_files_lost && ! git_hooks_lost; then
+  case "$lost" in
+    files*) echo "NOTE: reinstalled the git extension, whose $lost were missing; its settings $settings" >&2 ;;
+    *) echo "NOTE: restored the hooks of the git extension, which were missing from $HOOKS" >&2 ;;
+  esac
   exit 0
 fi
 
 {
-  echo "ERROR: the hooks of the git extension are missing from $HOOKS and could not be restored"
+  case "$lost" in
+    files) echo "ERROR: the files of the git extension are missing from $GIT_FOLDER and could not be restored" ;;
+    files*) echo "ERROR: the files and hooks of the git extension are missing and could not be restored" ;;
+    *) echo "ERROR: the hooks of the git extension are missing from $HOOKS and could not be restored" ;;
+  esac
   echo "Without them, a new feature does not get its own branch."
   [ -z "$message" ] || printf '%s\n' "$message" | sed 's/^/  /'
   echo "Setup stopped before it changed any spex extension or the stored selection."

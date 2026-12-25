@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Setup keeps your `git-config.yml`.** When `.specify/extensions/.registry` was lost, setup installed the `git` extension again and reset its settings, for example the branch numbering, without a message. The settings now come back exactly as they were, and hooks of `git` that you switched off stay off.
 
+- **Setup repairs an extension whose folder is missing.** When the folder of a spex extension under `.specify/extensions/` was lost, setup failed with "already installed" on every run, and `--refresh` could switch the extension off although `.specify/spex.json` selects it. When the folder of `git` was lost, setup reported success and `git` stayed broken. Setup now installs both again and names each one in a `NOTE:` line, because its settings are back to the defaults.
+
 ## [6.5.1] - 2026-12-24
 
 ### Fixed

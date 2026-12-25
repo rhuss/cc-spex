@@ -12,6 +12,9 @@
 #   spex-extension-config.sh discard-unchanged
 #                                     # when setup stops before it reinstalls
 #                                     # anything: drop the copies again
+#   spex-extension-config.sh report-missing
+#                                     # before the reinstall: name every spex
+#                                     # extension whose folder is missing
 #
 # Every action takes extension ids. Without one it covers all spex extensions
 # that have a configuration (see config_name). The id of spec-kit's `git`
@@ -37,6 +40,9 @@
 #            It would replace a configuration that the user resets to the
 #            template before the next run. A copy that differs holds the
 #            settings of an interrupted run and stays. Always exit 0.
+#   report-missing: changes nothing. One NOTE per extension that the registry
+#            lists although its folder is missing, also for spex-gates, which
+#            has no settings. Always exit 0.
 #
 # Exit codes: 0 success, 1 save or restore failed (pending: nothing to
 # restore), 2 usage error.
@@ -48,7 +54,7 @@ ALL="spex spex-worktrees spex-deep-review spex-teams spex-collab spex-detach"
 SOURCE_EXTENSIONS="$(dirname "$0")/../extensions"
 
 usage() {
-  echo "Usage: spex-extension-config.sh save|restore|pending|discard-unchanged [EXT...]" >&2
+  echo "Usage: spex-extension-config.sh save|restore|pending|discard-unchanged [EXT...] | report-missing" >&2
   echo "Extensions with a configuration: $ALL" >&2
   exit 2
 }
@@ -131,6 +137,21 @@ discard_one() {
   fi
 }
 
+report_missing() {
+  for ext in $ALL spex-gates; do
+    [ ! -d ".specify/extensions/$ext" ] || continue
+    jq -e --arg id "$ext" '.extensions[$id] != null' .specify/extensions/.registry >/dev/null 2>&1 || continue
+    settings=" with default settings"
+    if [ "$ext" = spex-gates ]; then
+      settings=""
+    else
+      select_ext "$ext"
+      ! has_copy || settings=" with the settings saved by an earlier run"
+    fi
+    echo "NOTE: the folder of $ext was missing; setup installs it again$settings" >&2
+  done
+}
+
 [ $# -ge 1 ] || usage
 ACTION="$1"
 shift
@@ -167,6 +188,7 @@ case "$ACTION" in
   discard-unchanged)
     for ext in "$@"; do select_ext "$ext"; discard_one; done
     ;;
+  report-missing) report_missing ;;
   *) usage ;;
 esac
 exit "$rc"

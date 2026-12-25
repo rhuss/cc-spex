@@ -223,7 +223,8 @@ spex COMMANDS (helpers and configuration)
                                 Without the git extension, a selection with
                                 spex-worktrees is refused before anything changes.
                                 Lost hooks of the git extension are restored
-                                ("NOTE: restored the hooks ...").
+                                ("NOTE: restored the hooks ..."), and so are the
+                                lost folders of extensions, with default settings.
   $cc-spex-init               Codex: install or refresh spex from the Spex source bundled
                                 with the cc-spex Codex plugin (no clone, no download).
                                 A ./spex directory in the project is used only with

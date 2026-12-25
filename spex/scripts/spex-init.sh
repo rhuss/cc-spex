@@ -564,14 +564,14 @@ install_extensions() {
   local detach_before
   detach_before=$(jq -r '.extensions["spex-detach"].enabled // "absent"' "$registry" 2>/dev/null || echo absent)
 
+  extension_config report-missing
   local installed=0 failed="" rc=0 detach_restored=true
   for ext_id in "${SPEX_EXTENSIONS[@]}"; do
     local ext_path="$extensions_dir/$ext_id"
     [ -f "$ext_path/extension.yml" ] || continue
-    # Remove first if already installed (specify extension add skips existing)
-    if [ -d ".specify/extensions/$ext_id" ]; then
-      echo "y" | specify extension remove "$ext_id" >/dev/null 2>&1 || true
-    fi
+    # Remove first: `add` refuses an extension that the registry lists, also
+    # when its folder is missing.
+    echo "y" | specify extension remove "$ext_id" >/dev/null 2>&1 || true
     if specify extension add "$ext_path" --dev; then
       installed=$((installed + 1))
       # Put the settings saved by save_extension_config back over the template
@@ -622,10 +622,14 @@ install_extensions() {
       rc=1
     fi
     # spex-apply-extensions.sh refuses a selection with a missing extension
-    # before it changes anything, so leave out what could not be installed.
+    # before it changes anything, so leave out what could not be installed. One
+    # that is still registered stays in: leaving it out would switch it off.
     for name in ${declared//,/ }; do
       case " $failed " in
-        *" $name "*) [ "$name" = spex ] || continue ;;
+        *" $name "*)
+          [ "$name" = spex ] ||
+            jq -e --arg id "$name" '.extensions[$id] != null' "$registry" >/dev/null 2>&1 || continue
+          ;;
       esac
       # Not migrated or not restored: never switch stealth mode on
       [ "$name" != spex-detach ] || [ "$migrated" = true ] || [ "$detach_before" = "true" ] || continue
@@ -1006,7 +1010,7 @@ case "${1:-}" in
         fi
         exit 1
       fi
-      # The install output is discarded, except for notes (repaired git hooks)
+      # The install output is discarded, except for notes (repaired extensions)
       # and the stealth-mode lines (written, repaired, verified, or the warning
       # with its path lines), which must reach the user (FR-003, FR-004, FR-010).
       printf '%s\n' "$_inst_out" | awk '

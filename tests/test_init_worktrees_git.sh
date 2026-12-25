@@ -86,6 +86,7 @@ case "$1 $2" in
     fi
     exit 0 ;;
   "extension remove")
+    if grep -qxF "$3" "$STUB_ROOT/fail-remove" 2>/dev/null; then echo "stub: cannot remove $3"; exit 1; fi
     [ "$3" != spex-detach ] || rm -rf ".specify/extensions/$3"
     jq --arg id "$3" 'del(.extensions[$id])' "$REG" > "$REG.tmp" && mv "$REG.tmp" "$REG"
     exit 0 ;;
@@ -93,6 +94,7 @@ case "$1 $2" in
     if [ "$3" = "git" ]; then
       [ "$GIT_OK" = yes ] || exit 1
       printf 'installed:\n- git\nhooks:\n  before_specify:\n  - extension: git\n    enabled: true\n' > .specify/extensions.yml
+      mkdir -p .specify/extensions/git; : > .specify/extensions/git/extension.yml
       set_enabled git true; exit 0
     fi
     id=$(basename "$3")
@@ -458,6 +460,14 @@ for path in refresh update fast slow first; do
     "$(enabled_list | tr ',' '\n' | grep -vxF spex-worktrees | paste -sd, -)"
   assert_eq "$path: spex-worktrees stays disabled" "false" "$(registry_enabled spex-worktrees)"
 done
+
+echo "Test: a selected extension that can be neither removed nor installed stays enabled"
+failure_project "spex,spex-gates,spex-collab"
+echo spex-gates > "$TMPROOT/fail-add"
+echo spex-gates > "$TMPROOT/fail-remove"
+run_path refresh
+assert_not_ready "stuck extension"
+assert_eq "exactly the selection is enabled" "spex,spex-collab,spex-gates" "$(enabled_list)"
 
 for path in fast slow first; do
   echo "Test: [$path] the extension skills cannot be rendered"

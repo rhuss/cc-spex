@@ -226,6 +226,57 @@ assert_has "refused" "$OUT" "ERROR: spex-worktrees requires the spec-kit git ext
 assert_eq "the settings are kept" "same" "$(same "$WORK/mine.yml" "$CONFIG")"
 assert_eq "the hooks are kept" "same" "$(same "$WORK/hooks.yml" "$HOOKS")"
 
+echo "Test: lost files of a registered git extension are installed again"
+customize
+cp "$HOOKS" "$WORK/hooks.yml"
+rm -rf .specify/extensions/git
+ensure spex,spex-gates
+assert_eq "exit code 0" "0" "$RC"
+assert_eq "the script that creates the branch is back" "yes" "$(exists .specify/extensions/git/scripts/bash/create-new-feature-branch.sh)"
+assert_eq "the hooks that were off stay off" "same" "$(same "$WORK/hooks.yml" "$HOOKS")"
+assert_has "setup says that the settings are gone" "$OUT" \
+  "NOTE: reinstalled the git extension, whose files were missing; its settings are back to the defaults"
+yq -i '.hooks[][].enabled = false' "$HOOKS"
+cp "$HOOKS" "$WORK/hooks.yml"
+rm -rf .specify/extensions/git
+ensure spex,spex-worktrees
+assert_eq "all hooks off in an enabled extension: they stay off" "same" "$(same "$WORK/hooks.yml" "$HOOKS")"
+customize
+rm .specify/extensions/git/extension.yml
+ensure spex,spex-worktrees
+assert_eq "only some files lost: exit code 0" "0" "$RC"
+assert_eq "the manifest is back" "yes" "$(exists .specify/extensions/git/extension.yml)"
+assert_eq "the settings are kept" "same" "$(same "$WORK/mine.yml" "$CONFIG")"
+assert_has "setup says so" "$OUT" "NOTE: reinstalled the git extension, whose files were missing; its settings are kept"
+project
+rm -rf .specify/extensions/git "$HOOKS"
+ensure spex,spex-worktrees
+assert_eq "files and hooks lost: the manifest is back" "yes" "$(exists .specify/extensions/git/extension.yml)"
+assert_eq "a new feature gets its branch" "speckit.git.feature true" "$(hook_of before_specify)"
+
+echo "Test: lost files of a disabled git extension"
+project
+specify extension disable git >/dev/null
+rm -rf .specify/extensions/git
+ensure spex,spex-gates
+assert_eq "not needed: nothing is installed" "no" "$(exists .specify/extensions/git)"
+assert_eq "still disabled" "false" "$(git_state)"
+ensure spex,spex-worktrees
+assert_eq "needed by spex-worktrees: exit code 0" "0" "$RC"
+assert_eq "enabled" "true" "$(git_state)"
+assert_eq "the manifest is back" "yes" "$(exists .specify/extensions/git/extension.yml)"
+assert_eq "a new feature gets its branch" "speckit.git.feature true" "$(hook_of before_specify)"
+
+echo "Test: files that cannot be installed again are an error"
+project
+rm -rf .specify/extensions/git
+printf '#!/bin/sh\necho "stub: no git extension here"\nexit 1\n' > "$WORK/bin/specify"
+RC=0
+OUT=$(PATH="$WORK/bin:$PATH" sh "$ENSURE" spex,spex-gates 2>&1) || RC=$?
+assert_eq "exit code 1" "1" "$RC"
+assert_has "names the problem" "$OUT" "ERROR: the files of the git extension are missing from .specify/extensions/git"
+assert_has "names the cause" "$OUT" "stub: no git extension here"
+
 echo "Test: hooks that cannot be restored are an error"
 project
 rm "$HOOKS"

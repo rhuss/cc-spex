@@ -264,9 +264,13 @@ steps:
   # apply-extensions reports only real changes (it removes the copy). When the
   # workflow stops before that, spex-init.sh restores the disabled extensions
   # from it; an empty registry stands for a first setup.
+  # The install steps below always remove the extension first, also when its
+  # folder is missing: the registry can still list it, and `add` then refuses.
+  # scripts/spex-setup-report.sh prints this step's stderr by its id.
   - id: snapshot-before-install
     type: shell
     run: |
+      SOURCE="{{ steps.validate-source.output.stdout }}"
       REGISTRY=".specify/extensions/.registry"
       SNAPSHOT=".specify/extensions/.registry.before"
       rm -f "$SNAPSHOT"
@@ -276,6 +280,7 @@ steps:
         mkdir -p .specify/extensions
         printf '{"extensions": {}}\n' > "$SNAPSHOT"
       fi
+      sh "$SOURCE/scripts/spex-extension-config.sh" report-missing
       printf "ok"
 
   - id: install-ext-spex
@@ -285,9 +290,7 @@ steps:
       EXT="spex"
       EXT_PATH="$SOURCE/extensions/$EXT"
       [ -f "$EXT_PATH/extension.yml" ] || { echo "Extension $EXT not found at $EXT_PATH" >&2; exit 1; }
-      if [ -d ".specify/extensions/$EXT" ]; then
-        echo "y" | specify extension remove "$EXT" >/dev/null 2>&1 || true
-      fi
+      echo "y" | specify extension remove "$EXT" >/dev/null 2>&1 || true
       # Always --dev: without it specify treats the path as a catalog name.
       # --dev copies the extension into the project, so a temporary source
       # can be deleted afterwards.
@@ -302,9 +305,7 @@ steps:
       EXT="spex-gates"
       EXT_PATH="$SOURCE/extensions/$EXT"
       [ -f "$EXT_PATH/extension.yml" ] || { echo "Extension $EXT not found at $EXT_PATH" >&2; exit 1; }
-      if [ -d ".specify/extensions/$EXT" ]; then
-        echo "y" | specify extension remove "$EXT" >/dev/null 2>&1 || true
-      fi
+      echo "y" | specify extension remove "$EXT" >/dev/null 2>&1 || true
       # Always --dev: without it specify treats the path as a catalog name.
       # --dev copies the extension into the project, so a temporary source
       # can be deleted afterwards.
@@ -317,9 +318,7 @@ steps:
       EXT="spex-worktrees"
       EXT_PATH="$SOURCE/extensions/$EXT"
       [ -f "$EXT_PATH/extension.yml" ] || { echo "Extension $EXT not found at $EXT_PATH" >&2; exit 1; }
-      if [ -d ".specify/extensions/$EXT" ]; then
-        echo "y" | specify extension remove "$EXT" >/dev/null 2>&1 || true
-      fi
+      echo "y" | specify extension remove "$EXT" >/dev/null 2>&1 || true
       # Always --dev: without it specify treats the path as a catalog name.
       # --dev copies the extension into the project, so a temporary source
       # can be deleted afterwards.
@@ -334,9 +333,7 @@ steps:
       EXT="spex-deep-review"
       EXT_PATH="$SOURCE/extensions/$EXT"
       [ -f "$EXT_PATH/extension.yml" ] || { echo "Extension $EXT not found at $EXT_PATH" >&2; exit 1; }
-      if [ -d ".specify/extensions/$EXT" ]; then
-        echo "y" | specify extension remove "$EXT" >/dev/null 2>&1 || true
-      fi
+      echo "y" | specify extension remove "$EXT" >/dev/null 2>&1 || true
       # Always --dev: without it specify treats the path as a catalog name.
       # --dev copies the extension into the project, so a temporary source
       # can be deleted afterwards.
@@ -351,9 +348,7 @@ steps:
       EXT="spex-teams"
       EXT_PATH="$SOURCE/extensions/$EXT"
       [ -f "$EXT_PATH/extension.yml" ] || { echo "Extension $EXT not found at $EXT_PATH" >&2; exit 1; }
-      if [ -d ".specify/extensions/$EXT" ]; then
-        echo "y" | specify extension remove "$EXT" >/dev/null 2>&1 || true
-      fi
+      echo "y" | specify extension remove "$EXT" >/dev/null 2>&1 || true
       # Always --dev: without it specify treats the path as a catalog name.
       # --dev copies the extension into the project, so a temporary source
       # can be deleted afterwards.
@@ -368,9 +363,7 @@ steps:
       EXT="spex-collab"
       EXT_PATH="$SOURCE/extensions/$EXT"
       [ -f "$EXT_PATH/extension.yml" ] || { echo "Extension $EXT not found at $EXT_PATH" >&2; exit 1; }
-      if [ -d ".specify/extensions/$EXT" ]; then
-        echo "y" | specify extension remove "$EXT" >/dev/null 2>&1 || true
-      fi
+      echo "y" | specify extension remove "$EXT" >/dev/null 2>&1 || true
       # Always --dev: without it specify treats the path as a catalog name.
       # --dev copies the extension into the project, so a temporary source
       # can be deleted afterwards.
@@ -385,9 +378,7 @@ steps:
       EXT="spex-detach"
       EXT_PATH="$SOURCE/extensions/$EXT"
       [ -f "$EXT_PATH/extension.yml" ] || { echo "Extension $EXT not found at $EXT_PATH" >&2; exit 1; }
-      if [ -d ".specify/extensions/$EXT" ]; then
-        echo "y" | specify extension remove "$EXT" >/dev/null 2>&1 || true
-      fi
+      echo "y" | specify extension remove "$EXT" >/dev/null 2>&1 || true
       # Always --dev: without it specify treats the path as a catalog name.
       # --dev copies the extension into the project, so a temporary source
       # can be deleted afterwards.

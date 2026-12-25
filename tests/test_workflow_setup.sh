@@ -14,7 +14,7 @@ export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.excludesFile GIT_CONFIG_VALUE_0=
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 
-PARTS="basics temporary-source selection detach detach-failures settings-kept git-repair git-refusal failed-extension no-executable-bits permissions codex-bootstrap failure-report"
+PARTS="basics temporary-source selection detach detach-failures settings-kept git-repair missing-folder git-refusal failed-extension no-executable-bits permissions codex-bootstrap failure-report"
 for part in "$@"; do
   case "$part" in
     --list-parts) printf '%s\n' $PARTS; exit 0 ;;
@@ -533,6 +533,36 @@ for repair_flag in "" --refresh; do
   cmp -s "$SCRATCH/git-config.yml" "$repair_config" || fail "git repair ($repair_flag): the settings of the git extension changed"
 done
 echo "PASS: setup keeps the settings of the git extension after the registry was lost"
+}
+
+# ===== Part: missing-folder =====
+part_missing_folder() {
+# --- Setup installs a registered extension again when its folder is lost ----
+#
+# One extension without settings, one with, a disabled one, and git.
+missing="$(new_project missing-folder)"
+missing_dir="$missing/.specify/extensions"
+run_case "missing folder setup" "$missing" -i integration=claude -i extensions=recommended -i security=safe
+for missing_flag in "" --refresh; do
+  rm -rf "$missing_dir/spex-gates" "$missing_dir/spex-deep-review" "$missing_dir/spex-teams" "$missing_dir/git"
+  missing_rc=0
+  missing_out="$(cd "$missing" && CLAUDECODE=1 bash "$SRC/scripts/spex-init.sh" $missing_flag 2>&1 </dev/null)" || missing_rc=$?
+  [ "$missing_rc" = "$([ -z "$missing_flag" ] && echo 0 || echo 3)" ] ||
+    fail "missing folder ($missing_flag): exit $missing_rc: $missing_out"
+  assert_enabled "missing folder ($missing_flag)" "$missing" "$RECOMMENDED_SET"
+  for ext in $ALL_SPEX_EXTENSIONS git; do
+    [ -f "$missing_dir/$ext/extension.yml" ] || fail "missing folder ($missing_flag): $ext was not installed again"
+  done
+  for note in "NOTE: the folder of spex-gates was missing; setup installs it again" \
+    "NOTE: the folder of spex-deep-review was missing; setup installs it again with default settings" \
+    "NOTE: the folder of spex-teams was missing; setup installs it again with default settings" \
+    "NOTE: reinstalled the git extension, whose files were missing; its settings are back to the defaults"; do
+    printf '%s\n' "$missing_out" | grep -qxF "$note" || fail "missing folder ($missing_flag): no line '$note' in: $missing_out"
+  done
+  [ "$(printf '%s\n' "$missing_out" | grep -c "was missing;")" = 3 ] ||
+    fail "missing folder ($missing_flag): an intact extension is reported: $missing_out"
+done
+echo "PASS: setup installs extensions with a lost folder again, keeps the selection, and names them"
 }
 
 # ===== Part: git-refusal =====
