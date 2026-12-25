@@ -13,8 +13,9 @@
 #                                     # when setup stops before it reinstalls
 #                                     # anything: drop the copies again
 #
-# Every action takes extension ids. Without one it covers all extensions that
-# have a configuration (see config_name).
+# Every action takes extension ids. Without one it covers all spex extensions
+# that have a configuration (see config_name). The id of spec-kit's `git`
+# extension has to be named: only spex-ensure-git-extension.sh reinstalls it.
 #
 # `specify extension remove` deletes .specify/extensions/<id>/ with its
 # configuration, and `add` installs the template. `save` copies the
@@ -60,6 +61,7 @@ config_name() {
     spex-teams) echo teams-config.yml ;;
     spex-collab) echo collab-config.yml ;;
     spex-detach) echo spex-detach-config.yml ;;
+    git) echo git-config.yml ;;
     *) return 1 ;;
   esac
 }

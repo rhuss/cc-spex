@@ -203,7 +203,8 @@ spex COMMANDS (helpers and configuration)
                                 .specify/templates/ to .specify/templates/overrides/
                                 before specify init --force resets them ("Preserved:")
                                 Settings in .specify/extensions/*/*-config.yml are
-                                kept too (for example copilot: false)
+                                kept too (for example copilot: false), also those
+                                of git when setup has to install it again
                                 Codex and Claude Code can share a project: every
                                 harness already installed is kept and refreshed, and
                                 the harness in .specify/spex.json stays the default

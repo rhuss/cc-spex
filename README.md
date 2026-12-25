@@ -456,7 +456,8 @@ Every setup and refresh keeps your extension settings:
 `teams-config.yml`, `worktree-config.yml` and `spex-detach-config.yml` under
 `.specify/extensions/` come back exactly as they were, for example with
 `copilot: false`. A file that you never changed follows the template of the new
-version.
+version. The same holds for `git-config.yml` when setup has to install the `git`
+extension again, for example because `.specify/extensions/.registry` was lost.
 
 Every init run, including `/spex:init --refresh` and `--update`, also repairs
 Claude Code permission rules that earlier spex versions wrote. The legacy

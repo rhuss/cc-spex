@@ -522,6 +522,17 @@ for repair_flag in "" --refresh; do
     fail "git repair ($repair_flag): the user is not told: $REPAIR_OUT"
 done
 echo "PASS: setup restores the git hooks after extensions.yml was lost, and says so"
+
+repair_config="$repair/.specify/extensions/git/git-config.yml"
+yq -i '.branch_numbering = "timestamp"' "$repair_config"
+cp "$repair_config" "$SCRATCH/git-config.yml"
+for repair_flag in "" --refresh; do
+  rm "$repair/.specify/extensions/.registry"
+  repair_run "$([ -z "$repair_flag" ] && echo 0 || echo 3)" $repair_flag
+  jq -e '.extensions.git.enabled' "$repair/.specify/extensions/.registry" >/dev/null || fail "git repair ($repair_flag): git is not registered"
+  cmp -s "$SCRATCH/git-config.yml" "$repair_config" || fail "git repair ($repair_flag): the settings of the git extension changed"
+done
+echo "PASS: setup keeps the settings of the git extension after the registry was lost"
 }
 
 # ===== Part: git-refusal =====

@@ -17,6 +17,10 @@
 # spex-worktrees. Hooks that the user switched off or deleted stay that way, and
 # without spex-worktrees a disabled or missing git extension stays as it is.
 #
+# Installing the extension replaces its git-config.yml with the template when the
+# registry does not list it, and registers all of its hooks as switched on. The
+# settings and the hook entries of the user are put back afterwards.
+#
 # Setup runs this once the selection is known and before it reinstalls or
 # changes any extension, so a refusal leaves the project as it was. The script
 # changes nothing but the git extension.
@@ -73,12 +77,51 @@ git_hooks_lost() {
     END { exit !known }' "$HOOKS"
 }
 
+# git_hooks_off: the git extension has hooks, and all are switched off. That is
+# what `specify extension disable git` leaves.
+git_hooks_off() {
+  awk '
+    function entry() { if (git) { if (off) some = 1; else on = 1 } git = 0; off = 0 }
+    /^[ \t]*-([ \t]|$)/ { entry() }
+    /extension:[ \t]*["\047]?git["\047]?([ \t,}]|$)/ { git = 1 }
+    /enabled:[ \t]*(false|False|FALSE|no|off)([ \t,}]|$)/ { off = 1 }
+    END { entry(); exit !(some && !on) }' "$HOOKS"
+}
+
+git_config() {
+  sh "$(dirname "$0")/spex-extension-config.sh" "$1" git
+}
+
+# add_git [--force]: install the git extension and keep the choices of the user.
+# Sets `message` to the output of the command.
+add_git() {
+  git_config save || exit 1
+  kept_hooks=""
+  if hooks_unreadable; then
+    cp "$HOOKS" "$HOOKS.broken" || exit 1
+    echo "NOTE: $HOOKS is not valid YAML and is written anew; the old file is kept as $HOOKS.broken" >&2
+  elif ! git_hooks_lost && ! git_hooks_off; then
+    kept_hooks=$(mktemp "$HOOKS.XXXXXX") && cp -p "$HOOKS" "$kept_hooks" || exit 1
+  fi
+  message=$(specify extension add git "$@" 2>&1) || true
+  if [ -n "$kept_hooks" ]; then
+    cp "$kept_hooks" "$HOOKS" && rm -f "$kept_hooks" || exit 1
+  fi
+  git_config restore || exit 1
+}
+
+# An interrupted run left the settings of the user in a saved copy. Settings
+# that were changed since then win.
+if git_config pending; then
+  git_config save && git_config restore || exit 1
+fi
+
 # With spex-worktrees, enable the git extension, or install the bundled one when
 # it is missing.
 case ",$1," in
   *,spex-worktrees,*)
     if ! git_enabled; then
-      specify extension enable git >/dev/null 2>&1 || specify extension add git >/dev/null 2>&1 || true
+      specify extension enable git >/dev/null 2>&1 || add_git
       if git_enabled; then
         echo "Enabled git extension (required by spex-worktrees for branch creation)" >&2
       else
@@ -90,12 +133,8 @@ esac
 
 git_enabled && git_hooks_lost || exit 0
 
-if hooks_unreadable; then
-  cp "$HOOKS" "$HOOKS.broken" || exit 1
-  echo "NOTE: $HOOKS is not valid YAML and is written anew; the old file is kept as $HOOKS.broken" >&2
-fi
-# Only a reinstall registers the hooks. --force keeps the extension's settings.
-message=$(specify extension add git --force 2>&1) || true
+# Only a reinstall registers the hooks.
+add_git --force
 if git_enabled && ! git_hooks_lost; then
   echo "NOTE: restored the hooks of the git extension, which were missing from $HOOKS" >&2
   exit 0

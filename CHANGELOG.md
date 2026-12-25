@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Setup restores the hooks of the `git` extension.** When `.specify/extensions.yml` was lost, setup reported success but registered only the hooks of the spex extensions, so a new feature no longer got its own branch. Setup now registers the `git` hooks again and says so, or stops with an error. This also repairs a project where an earlier setup left them out. Hooks that you switched off or deleted stay that way. An `extensions.yml` that is not valid YAML is kept as `extensions.yml.broken`.
 
+- **Setup keeps your `git-config.yml`.** When `.specify/extensions/.registry` was lost, setup installed the `git` extension again and reset its settings, for example the branch numbering, without a message. The settings now come back exactly as they were, and hooks of `git` that you switched off stay off.
+
 ## [6.5.1] - 2026-12-24
 
 ### Fixed

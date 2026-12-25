@@ -147,6 +147,85 @@ assert_eq "exit code 0" "0" "$RC"
 assert_eq "enabled" "true" "$(git_state)"
 assert_eq "a new feature gets its branch" "speckit.git.feature true" "$(hook_of before_specify)"
 
+CONFIG=.specify/extensions/git/git-config.yml
+SAVED=.specify/.git-config.saved.yml
+same() { cmp -s "$1" "$2" && echo same || echo different; }
+exists() { [ -e "$1" ] && echo yes || echo no; }
+# customize: a project with changed settings and one hook switched off
+customize() {
+  project
+  cp "$WORK/mine.yml" "$CONFIG"
+  yq -i '(.hooks[][] | select(.command == "speckit.git.commit")).enabled = false' "$HOOKS"
+}
+
+for damage in lost "not valid JSON"; do
+  echo "Test: the choices of the user survive when the registry is $damage"
+  customize
+  cp "$HOOKS" "$WORK/hooks.yml"
+  if [ "$damage" = lost ]; then rm "$REGISTRY"; else echo '{' > "$REGISTRY"; fi
+  ensure spex,spex-worktrees
+  assert_eq "exit code 0" "0" "$RC"
+  assert_eq "git is registered again" "true" "$(git_state)"
+  assert_eq "the settings are kept" "same" "$(same "$WORK/mine.yml" "$CONFIG")"
+  assert_eq "the hooks that were off stay off" "same" "$(same "$WORK/hooks.yml" "$HOOKS")"
+  assert_eq "no saved copy is left" "no" "$(exists "$SAVED")"
+done
+
+echo "Test: the settings survive when the registry and the hooks are lost"
+customize
+rm "$REGISTRY" "$HOOKS"
+ensure spex,spex-worktrees
+assert_eq "exit code 0" "0" "$RC"
+assert_eq "the settings are kept" "same" "$(same "$WORK/mine.yml" "$CONFIG")"
+assert_eq "a new feature gets its branch" "speckit.git.feature true" "$(hook_of before_specify)"
+
+echo "Test: without a registry, hooks that are all off mean a disabled extension"
+project
+specify extension disable git >/dev/null
+rm "$REGISTRY"
+ensure spex,spex-gates
+assert_eq "not needed: the hooks stay off" "speckit.git.feature false" "$(hook_of before_specify)"
+ensure spex,spex-worktrees
+assert_eq "needed by spex-worktrees: they are on" "speckit.git.feature true" "$(hook_of before_specify)"
+
+project
+yq -i 'del(.hooks[][])' "$HOOKS"
+rm "$REGISTRY"
+ensure spex,spex-worktrees
+assert_eq "entries that the user deleted do not come back" "0" "$(hook_count)"
+
+echo "Test: an interrupted run gives the settings back later"
+project
+cp "$WORK/mine.yml" "$SAVED"
+ensure spex,spex-worktrees
+assert_eq "exit code 0" "0" "$RC"
+assert_eq "the settings are back" "same" "$(same "$WORK/mine.yml" "$CONFIG")"
+assert_eq "no saved copy is left" "no" "$(exists "$SAVED")"
+
+echo "Test: settings that cannot be saved stop the setup before it changes them"
+customize
+rm "$REGISTRY"
+mkdir "$SAVED"
+ensure spex,spex-worktrees
+assert_eq "exit code 1" "1" "$RC"
+assert_has "names the file" "$OUT" "ERROR: cannot save $CONFIG"
+assert_eq "the settings are untouched" "same" "$(same "$WORK/mine.yml" "$CONFIG")"
+assert_eq "git was not added" "no" "$(exists "$REGISTRY")"
+
+echo "Test: a git extension that cannot be added keeps its settings and hooks"
+customize
+cp "$HOOKS" "$WORK/hooks.yml"
+rm "$REGISTRY"
+mkdir -p "$WORK/bin"
+printf '#!/bin/sh\n[ "$2" = add ] || exit 1\nrm -rf .specify/extensions/git .specify/extensions.yml\nexit 1\n' > "$WORK/bin/specify"
+chmod +x "$WORK/bin/specify"
+RC=0
+OUT=$(PATH="$WORK/bin:$PATH" sh "$ENSURE" spex,spex-worktrees 2>&1) || RC=$?
+assert_eq "exit code 1" "1" "$RC"
+assert_has "refused" "$OUT" "ERROR: spex-worktrees requires the spec-kit git extension"
+assert_eq "the settings are kept" "same" "$(same "$WORK/mine.yml" "$CONFIG")"
+assert_eq "the hooks are kept" "same" "$(same "$WORK/hooks.yml" "$HOOKS")"
+
 echo "Test: hooks that cannot be restored are an error"
 project
 rm "$HOOKS"
